@@ -1,0 +1,11 @@
+# dependencies & build output
+node_modules
+dist
+.env
+redisTest.ts
+
+package-lock.json
+
+# Prisma / TypeScript generated code
+src/generated/
+prisma/generated/
