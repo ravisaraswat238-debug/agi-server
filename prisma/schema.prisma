@@ -8,3 +8,65 @@ datasource db {
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
+
+model Organiser {
+  id              String        @id @default(uuid())
+  businessName    String        @unique
+  email           String        @unique
+  phone           String        @unique
+
+  otp             String?
+  otpExpiresAt    DateTime?
+  isPhoneVerified Boolean       @default(false)
+
+  password        String?
+  isVerified      Boolean       @default(true)
+  isActive        Boolean       @default(true)
+
+  logoUrl         String?
+
+  country         String?
+  state           String?
+  city            String?
+
+  description     String?
+
+  instagram       String?
+  facebook        String?
+
+  events          Event[]
+  bankAccounts    BankAccount[]
+  refreshTokens   String?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+
+model Event {
+  id            String     @id @default(uuid())
+  title         String
+  description   String?
+  date          DateTime?
+  location      String?
+  organiserId   String
+  organiser     Organiser  @relation(fields: [organiserId], references: [id])
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+
+model BankAccount {
+  id              String     @id @default(uuid())
+  organiserId     String
+  organiser       Organiser  @relation(fields: [organiserId], references: [id])
+
+  accountNumber   String
+  holderName      String
+  bankName        String
+  ifscCode        String
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
