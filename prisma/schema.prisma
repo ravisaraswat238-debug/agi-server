@@ -9,64 +9,116 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-model Organiser {
-  id              String        @id @default(uuid())
-  businessName    String        @unique
-  email           String        @unique
-  phone           String        @unique
-
-  otp             String?
-  otpExpiresAt    DateTime?
-  isPhoneVerified Boolean       @default(false)
-
-  password        String?
-  isVerified      Boolean       @default(true)
-  isActive        Boolean       @default(true)
-
-  logoUrl         String?
-
-  country         String?
-  state           String?
-  city            String?
-
-  description     String?
-
-  instagram       String?
-  facebook        String?
-
-  events          Event[]
-  bankAccounts    BankAccount[]
-  refreshTokens   String?
-
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+enum ReportType {
+  GEMSTONE
+  DIAMOND
+  JEWELLERY
+  GOLD
+  RUDRAKSHA
 }
 
+model Report {
+  id           String     @id @default(uuid())
+  reportNumber String     @unique               // shown on certificate
+  type         ReportType
+  qrCode       String     @unique               // used in QR + verify URL
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
-model Event {
-  id            String     @id @default(uuid())
-  title         String
-  description   String?
-  date          DateTime?
-  location      String?
-  organiserId   String
-  organiser     Organiser  @relation(fields: [organiserId], references: [id])
+  assets       ReportAsset[]
 
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  // one-to-one per type
+  gemstone     GemstoneReport?
+  diamond      DiamondReport?
+  jewellery    JewelleryReport?
+  gold         GoldReport?
+  rudraksha    RudrakshaReport?
 }
 
-
-model BankAccount {
-  id              String     @id @default(uuid())
-  organiserId     String
-  organiser       Organiser  @relation(fields: [organiserId], references: [id])
-
-  accountNumber   String
-  holderName      String
-  bankName        String
-  ifscCode        String
-
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+model ReportAsset {
+  id        String   @id @default(uuid())
+  reportId  String
+  kind      String   // "A4_PDF" | "CARD_PNG"
+  url       String   // public URL
+  fileKey   String   // bucket key for deletion
+  createdAt DateTime @default(now())
+  Report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
 }
+
+/* -------------------- TYPE DETAILS -------------------- */
+
+model GemstoneReport {
+  reportId           String  @unique
+  report             Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  weight             String
+  dimension          String?
+  shape              String?
+  colour             String?
+  refractiveIndex    String?
+  specificGravity    String?
+  hardness           String?
+  comments           String?
+  identificationName String?
+}
+
+model DiamondReport {
+  reportId           String  @unique
+  report             Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  weight             String
+  dimension          String?
+  shape              String?
+  colour             String?
+  clarity            String?
+  symmetry           String?
+  girdle             String?
+  fluorescence       String?
+  comments           String?
+  identificationName String?
+}
+
+model JewelleryReport {
+  reportId     String  @unique
+  report       Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  description  String?
+  grossWeight  String?
+  stoneWeight  String?
+  metalWeight  String?
+  shape        String?
+  colour       String?
+  clarity      String?
+  finish       String?
+  comments     String?
+}
+
+model GoldReport {
+  reportId    String  @unique
+  report      Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  description String?
+  weight      String?
+  shape       String?
+  colour      String?
+  clarity     String?
+  finish      String?
+  polish      String?
+  symmetry    String?
+  comments    String?
+}
+
+model RudrakshaReport {
+  reportId      String  @unique
+  report        Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  weight        String?
+  shape         String?
+  dimensions    String?
+  faces         String?
+  artificialFaces String?
+  colour        String?
+  identification String?
+  comments      String?
+}
+
