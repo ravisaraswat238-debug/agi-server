@@ -1,5 +1,5 @@
 {
-  "name": "partyplugserver",
+  "name": "agiserver",
   "version": "1.0.0",
   "description": "",
   "main": "src/server.js",
@@ -8,18 +8,26 @@
     "dev": "nodemon src/server.js",
     "build": "echo 'JS build not required' && exit 0",
     "start": "node src/server.js",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "create:admin": "node scripts/create-admin.js"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@supabase/supabase-js": "^2.52.1",
     "bcryptjs": "^3.0.2",
+    "body-parser": "^2.2.0",
+    "cloudinary": "^2.7.0",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
-    "morgan": "^1.10.1"
+    "morgan": "^1.10.1",
+    "multer": "^2.0.2",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.34.3",
+    "zod": "^4.1.5"
   },
   "devDependencies": {
     "@prisma/client": "^6.12.0",

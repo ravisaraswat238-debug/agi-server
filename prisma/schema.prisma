@@ -9,48 +9,78 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-enum ReportType {
-  GEMSTONE
-  DIAMOND
-  JEWELLERY
-  GOLD
-  RUDRAKSHA
+model AdminUser {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  name         String?
+  phone        String?   @unique
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  reportsIssued Report[]
 }
 
 model Report {
-  id           String     @id @default(uuid())
-  reportNumber String     @unique               // shown on certificate
-  type         ReportType
-  qrCode       String     @unique               // used in QR + verify URL
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id             String       @id @default(uuid())
+  type           ReportType
+  reportNumber   String       @unique @default(dbgenerated("('AGI' || lpad(nextval('public.report_number_seq')::text, 7, '0'))")) @db.VarChar(32)
+  qrCode         String       @unique @db.VarChar(24)
+  status         ReportStatus @default(ISSUED)
+  issuedAt       DateTime     @default(now())
+  issuedByUserId String?
+  issuedBy       AdminUser?   @relation(fields: [issuedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
-  assets       ReportAsset[]
+  templateCardVersion  String
+  templateSheetVersion String @map("templateA4Version")
+  renderSnapshot       Json?
 
-  // one-to-one per type
-  gemstone     GemstoneReport?
-  diamond      DiamondReport?
-  jewellery    JewelleryReport?
-  gold         GoldReport?
-  rudraksha    RudrakshaReport?
+  specimenImageBucket String  @default("cloudinary")
+  specimenImageKey    String
+  specimenImageMime   String
+  specimenImageSize   Int?
+  specimenImageWidth  Int?
+  specimenImageHeight Int?
+  specimenImageSha256 String?
+
+  specimenImageUrl     String?
+  specimenImageVersion Int?
+  specimenImageFormat  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  gemstone  GemstoneReport?
+  diamond   DiamondReport?
+  jewellery JewelleryReport?
+  gold      GoldReport?
+  rudraksha RudrakshaReport?
+
+  assets ReportAsset[]
+
+  @@index([issuedByUserId])
 }
 
 model ReportAsset {
-  id        String   @id @default(uuid())
-  reportId  String
-  kind      String   // "A4_PDF" | "CARD_PNG"
-  url       String   // public URL
-  fileKey   String   // bucket key for deletion
-  createdAt DateTime @default(now())
-  Report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
-}
+  id              String   @id @default(uuid())
+  reportId        String
+  kind            String // e.g. "CARD_PNG" | "SHEET_PDF"
+  url             String
+  fileKey         String
+  templateVersion String
+  createdAt       DateTime @default(now())
 
-/* -------------------- TYPE DETAILS -------------------- */
+  // rename relation field to lowerCamel for clarity (no DB change)
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+}
 
 model GemstoneReport {
   reportId           String  @unique
   report             Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
   weight             String
   dimension          String?
   shape              String?
@@ -65,7 +95,6 @@ model GemstoneReport {
 model DiamondReport {
   reportId           String  @unique
   report             Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
   weight             String
   dimension          String?
   shape              String?
@@ -79,24 +108,22 @@ model DiamondReport {
 }
 
 model JewelleryReport {
-  reportId     String  @unique
-  report       Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  description  String?
-  grossWeight  String?
-  stoneWeight  String?
-  metalWeight  String?
-  shape        String?
-  colour       String?
-  clarity      String?
-  finish       String?
-  comments     String?
+  reportId    String  @unique
+  report      Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  description String?
+  grossWeight String?
+  stoneWeight String?
+  metalWeight String?
+  shape       String?
+  colour      String?
+  clarity     String?
+  finish      String?
+  comments    String?
 }
 
 model GoldReport {
   reportId    String  @unique
   report      Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
   description String?
   weight      String?
   shape       String?
@@ -109,16 +136,28 @@ model GoldReport {
 }
 
 model RudrakshaReport {
-  reportId      String  @unique
-  report        Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  weight        String?
-  shape         String?
-  dimensions    String?
-  faces         String?
+  reportId        String  @unique
+  report          Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  weight          String?
+  shape           String?
+  dimensions      String?
+  faces           String?
   artificialFaces String?
-  colour        String?
-  identification String?
-  comments      String?
+  colour          String?
+  identification  String?
+  comments        String?
 }
 
+enum ReportType {
+  GEMSTONE
+  DIAMOND
+  JEWELLERY
+  GOLD
+  RUDRAKSHA
+}
+
+enum ReportStatus {
+  DRAFT
+  ISSUED
+  REVOKED
+}

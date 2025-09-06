@@ -1,0 +1,46 @@
+{
+  "canvas": { "width": 1080, "height": 1350 },
+
+  "qr": { "x": 480, "y": 850, "size": 140 },
+
+  "specimen": {
+    "x": 750,
+    "y": 250,
+    "width": 280,
+    "height": 280,
+    "fit": "cover",
+    "radius": 26,
+    "border": { "color": "#d8a13a", "width": 8 }
+  },
+
+  "texts": [
+    { "text": "Report Number:", "x": 80,  "y": 280, "fontSize": 34, "weight": 700, "color": "#0f172a" },
+    { "key":  "reportNumber",   "x": 360, "y": 278, "fontSize": 34, "weight": 700, "color": "#0f172a" },
+
+    { "text": "Weight:",        "x": 80,  "y": 370, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "weight",         "x": 360, "y": 368, "fontSize": 28, "weight": 700, "color": "#111827" },
+
+    { "text": "Shape:",         "x": 80,  "y": 420, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "shape",          "x": 360, "y": 418, "fontSize": 28, "weight": 700, "color": "#111827" },
+
+    { "text": "Dimensions:",    "x": 80,  "y": 470, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "dimension",     "x": 360, "y": 468, "fontSize": 28, "weight": 700, "color": "#111827" },
+
+    { "text": "Faces:",         "x": 80,  "y": 520, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "faces",          "x": 360, "y": 518, "fontSize": 28, "weight": 700, "color": "#111827" },
+
+    { "text": "Artificial Faces:","x": 80, "y": 570, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "artificialFaces","x": 360, "y": 568, "fontSize": 28, "weight": 700, "color": "#111827" },
+
+    { "text": "Colour:",        "x": 80,  "y": 620, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "colour",         "x": 360, "y": 618, "fontSize": 28, "weight": 700, "color": "#111827" },
+
+    { "text": "Comments:",      "x": 80,  "y": 670, "fontSize": 28, "weight": 700, "color": "#111827" },
+    { "key":  "comments",       "x": 360, "y": 668, "fontSize": 28, "weight": 700, "color": "#111827",
+      "width": 560, "lineHeight": 36, "maxLines": 4
+    },
+
+    { "text": "IDENTIFICATION",  "x": 540, "y": 1050, "fontSize": 24, "weight": 700, "color": "#1d4ed8", "align": "center", "letterSpacing": 1 },
+    { "key":  "identificationName",  "x": 540, "y": 1090, "fontSize": 44, "weight": 800, "color": "#1d4ed8", "align": "center" }
+  ]
+}

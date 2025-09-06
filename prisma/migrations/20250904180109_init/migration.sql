@@ -1,35 +1,49 @@
-/*
-  Warnings:
+-- Create sequence for Report.reportNumber (idempotent)
+CREATE SEQUENCE IF NOT EXISTS public.report_number_seq;
 
-  - You are about to drop the `BankAccount` table. If the table is not empty, all the data it contains will be lost.
-  - You are about to drop the `Event` table. If the table is not empty, all the data it contains will be lost.
-  - You are about to drop the `Organiser` table. If the table is not empty, all the data it contains will be lost.
-
-*/
 -- CreateEnum
 CREATE TYPE "public"."ReportType" AS ENUM ('GEMSTONE', 'DIAMOND', 'JEWELLERY', 'GOLD', 'RUDRAKSHA');
 
--- DropForeignKey
-ALTER TABLE "public"."BankAccount" DROP CONSTRAINT "BankAccount_organiserId_fkey";
+-- CreateEnum
+CREATE TYPE "public"."ReportStatus" AS ENUM ('DRAFT', 'ISSUED', 'REVOKED');
 
--- DropForeignKey
-ALTER TABLE "public"."Event" DROP CONSTRAINT "Event_organiserId_fkey";
+-- CreateTable
+CREATE TABLE "public"."AdminUser" (
+    "id" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "passwordHash" TEXT NOT NULL,
+    "name" TEXT,
+    "phone" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "lastLoginAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
--- DropTable
-DROP TABLE "public"."BankAccount";
-
--- DropTable
-DROP TABLE "public"."Event";
-
--- DropTable
-DROP TABLE "public"."Organiser";
+    CONSTRAINT "AdminUser_pkey" PRIMARY KEY ("id")
+);
 
 -- CreateTable
 CREATE TABLE "public"."Report" (
     "id" TEXT NOT NULL,
-    "reportNumber" TEXT NOT NULL,
     "type" "public"."ReportType" NOT NULL,
-    "qrCode" TEXT NOT NULL,
+    "reportNumber" VARCHAR(32) NOT NULL DEFAULT ('AGI' || lpad(nextval('public.report_number_seq')::text, 7, '0')),
+    "qrCode" VARCHAR(24) NOT NULL,
+    "status" "public"."ReportStatus" NOT NULL DEFAULT 'ISSUED',
+    "issuedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "issuedByUserId" TEXT,
+    "templateCardVersion" TEXT NOT NULL,
+    "templateA4Version" TEXT NOT NULL,
+    "renderSnapshot" JSONB,
+    "specimenImageBucket" TEXT NOT NULL DEFAULT 'cloudinary',
+    "specimenImageKey" TEXT NOT NULL,
+    "specimenImageMime" TEXT NOT NULL,
+    "specimenImageSize" INTEGER,
+    "specimenImageWidth" INTEGER,
+    "specimenImageHeight" INTEGER,
+    "specimenImageSha256" TEXT,
+    "specimenImageUrl" TEXT,
+    "specimenImageVersion" INTEGER,
+    "specimenImageFormat" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -43,6 +57,7 @@ CREATE TABLE "public"."ReportAsset" (
     "kind" TEXT NOT NULL,
     "url" TEXT NOT NULL,
     "fileKey" TEXT NOT NULL,
+    "templateVersion" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ReportAsset_pkey" PRIMARY KEY ("id")
@@ -119,10 +134,22 @@ CREATE TABLE "public"."RudrakshaReport" (
 );
 
 -- CreateIndex
+CREATE UNIQUE INDEX "AdminUser_email_key" ON "public"."AdminUser"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AdminUser_phone_key" ON "public"."AdminUser"("phone");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "Report_reportNumber_key" ON "public"."Report"("reportNumber");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Report_qrCode_key" ON "public"."Report"("qrCode");
+
+-- CreateIndex
+CREATE INDEX "Report_issuedByUserId_idx" ON "public"."Report"("issuedByUserId");
+
+-- CreateIndex
+CREATE INDEX "ReportAsset_reportId_idx" ON "public"."ReportAsset"("reportId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "GemstoneReport_reportId_key" ON "public"."GemstoneReport"("reportId");
@@ -138,6 +165,9 @@ CREATE UNIQUE INDEX "GoldReport_reportId_key" ON "public"."GoldReport"("reportId
 
 -- CreateIndex
 CREATE UNIQUE INDEX "RudrakshaReport_reportId_key" ON "public"."RudrakshaReport"("reportId");
+
+-- AddForeignKey
+ALTER TABLE "public"."Report" ADD CONSTRAINT "Report_issuedByUserId_fkey" FOREIGN KEY ("issuedByUserId") REFERENCES "public"."AdminUser"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "public"."ReportAsset" ADD CONSTRAINT "ReportAsset_reportId_fkey" FOREIGN KEY ("reportId") REFERENCES "public"."Report"("id") ON DELETE CASCADE ON UPDATE CASCADE;

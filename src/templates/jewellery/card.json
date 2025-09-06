@@ -1,0 +1,36 @@
+{
+  "canvas": { "width": 1004, "height": 650 },
+  "qr": { "x": 40, "y": 40, "size": 90 },
+  "specimen": { "x": 705, "y": 345, "width": 175, "height": 175, "fit": "cover", "radius": 28 },
+  "texts": [
+    { "text": "Report Number:", "x": 40,  "y": 180, "fontSize": 26, "weight": 700, "color": "#000000" },
+    { "key":  "reportNumber",   "x": 280, "y": 180, "fontSize": 26, "weight": 700, "color": "#000000" },
+
+    { "text": "Gross Weight:",  "x": 40,  "y": 220, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "grossWeight",    "x": 280, "y": 218, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Stone Weight:",  "x": 40,  "y": 256, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "stoneWeight",    "x": 280, "y": 254, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Metal Weight:",  "x": 40,  "y": 292, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "metalWeight",    "x": 280, "y": 290, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Shape:",         "x": 40,  "y": 328, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "shape",          "x": 280, "y": 326, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Colour:",        "x": 40,  "y": 364, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "colour",         "x": 280, "y": 362, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Clarity:",       "x": 40,  "y": 400, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "clarity",        "x": 280, "y": 398, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Finish:",        "x": 40,  "y": 436, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "finish",         "x": 280, "y": 434, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Comments:",      "x": 40,  "y": 472, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "comments",       "x": 280, "y": 470, "fontSize": 24, "weight": 700, "color": "#000000" },
+
+    { "text": "Description:",   "x": 40,  "y": 508, "fontSize": 24, "weight": 700, "color": "#000000" },
+    { "key":  "description",    "x": 280, "y": 508, "fontSize": 24, "weight": 700, "color": "#0f172a", "width": 380, "lineHeight": 26, "maxLines": 3 }
+  ]
+}
