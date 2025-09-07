@@ -1,4 +1,3 @@
-// src/controllers/report.controller.js
 // @ts-check
 /** @typedef {import('../generated/prisma').Prisma.ReportGetPayload<{ include: { gemstone: true, diamond: true, jewellery: true, gold: true, rudraksha: true } }>} FullReport */
 
@@ -7,25 +6,26 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import sharp from 'sharp';
+import { createCanvas } from '@napi-rs/canvas';
 import { PrismaClient } from '../generated/prisma/index.js';
 import { compressToTarget } from '../services/image.util.js';
 import { cloudinaryPublicIdFor, deletePublicId, uploadBufferToCloudinary } from '../lib/cloudinary.js';
 import { HttpError } from '../lib/http-error.js';
-import { getLoraCss } from '../assets/fonts/lora-embed.js';
+import { registerLoraFonts } from '../assets/fonts/lora-canvas.js';
 
 /* --------------------------------- config --------------------------------- */
 
 const prisma = new PrismaClient();
 
-const DEFAULT_CARD_VERSION  = process.env.DEFAULT_CARD_VERSION  || 'gemstone-card-v1';
+const DEFAULT_CARD_VERSION = process.env.DEFAULT_CARD_VERSION || 'gemstone-card-v1';
 const DEFAULT_SHEET_VERSION = process.env.DEFAULT_SHEET_VERSION || 'gemstone-large-v1';
 
-const TEMPLATES_ROOT        = process.env.TEMPLATES_ROOT        || 'src/templates';
-const CARD_BG_BASENAME      = process.env.CARD_BG_BASENAME      || 'card-1004x650@300.jpg';
-const LARGE_BG_BASENAME     = process.env.LARGE_BG_BASENAME     || 'large-1080x1350.jpg';
+const TEMPLATES_ROOT = process.env.TEMPLATES_ROOT || 'src/templates';
+const CARD_BG_BASENAME = process.env.CARD_BG_BASENAME || 'card-1004x650@300.jpg';
+const LARGE_BG_BASENAME = process.env.LARGE_BG_BASENAME || 'large-1080x1350.jpg';
 
-const CARD_RENDER_SCALE     = Number(process.env.CARD_RENDER_SCALE  || 2);
-const SHEET_RENDER_SCALE    = Number(process.env.SHEET_RENDER_SCALE || 2);
+const CARD_RENDER_SCALE = Number(process.env.CARD_RENDER_SCALE || 2);
+const SHEET_RENDER_SCALE = Number(process.env.SHEET_RENDER_SCALE || 2);
 
 /* ------------------------------ small helpers ----------------------------- */
 
@@ -33,7 +33,7 @@ function randomCode(len = 18) {
   return crypto.randomBytes(Math.ceil(len * 0.75)).toString('base64url').slice(0, len);
 }
 function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;', "'":'&#39;' }[m]));
+  return String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 function buildValues(report) {
   const d = report.gemstone ?? report.diamond ?? report.jewellery ?? report.gold ?? report.rudraksha ?? {};
@@ -75,98 +75,89 @@ function resolveCardPaths(type) {
   const typeDir = path.resolve(process.cwd(), TEMPLATES_ROOT, String(type).toLowerCase());
   return {
     json: path.join(typeDir, 'card.json'),
-    bg:   path.resolve(process.cwd(), TEMPLATES_ROOT, 'backgrounds', CARD_BG_BASENAME),
+    bg: path.resolve(process.cwd(), TEMPLATES_ROOT, 'backgrounds', CARD_BG_BASENAME),
   };
 }
 function resolveLargePaths(type) {
   const typeDir = path.resolve(process.cwd(), TEMPLATES_ROOT, String(type).toLowerCase());
   return {
     json: path.join(typeDir, 'large.json'),
-    bg:   path.resolve(process.cwd(), TEMPLATES_ROOT, 'backgrounds', LARGE_BG_BASENAME),
+    bg: path.resolve(process.cwd(), TEMPLATES_ROOT, 'backgrounds', LARGE_BG_BASENAME),
   };
 }
 
-/* -------------------- SVG overlay (scaled + word-wrapped) ------------------ */
+/* -------------------- Canvas text overlay (wrap + scale) ------------------- */
 /**
- * @param {{texts?: Array<any>}} descriptor
- * @param {number} width
- * @param {number} height
- * @param {Record<string, any>} values
- * @param {number} scale
+ * Draws all descriptor.texts on a canvas using Lora and returns a PNG buffer.
+ * Honors: x/y, fontSize, weight (>=700->bold), align, color, width/lineHeight/maxLines
  */
-async function makeTextOverlaySvgScaled(descriptor, width, height, values, scale) {
+async function renderTextOverlayCanvas(descriptor, width, height, values, scale) {
+  await registerLoraFonts();
+
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  ctx.textBaseline = 'top';
+
   const items = descriptor.texts || [];
 
-  const breakLines = (raw, maxWidthPx, fontSizePx, letterSpacingPx) => {
+  const wrapLines = (raw, maxW) => {
     const words = String(raw ?? '').split(/\s+/);
     const lines = [];
-    let cur = '';
-    const charPx = fontSizePx * 0.55 + (letterSpacingPx || 0);
-    const fits = (s) => (s.length * charPx) <= maxWidthPx;
-
+    let line = '';
     for (const w of words) {
-      if (!cur) { cur = w; continue; }
-      const tryS = cur + ' ' + w;
-      if (fits(tryS)) cur = tryS;
-      else { lines.push(cur); cur = w; }
+      const test = line ? line + ' ' + w : w;
+      if (ctx.measureText(test).width <= maxW) line = test;
+      else { if (line) lines.push(line); line = w; }
     }
-    if (cur) lines.push(cur);
+    if (line) lines.push(line);
     return lines;
   };
 
-  const chunks = items.map((t) => {
-    const x  = Math.round((t.x ?? 0) * scale);
-    const y  = Math.round((t.y ?? 0) * scale);
+  for (const t of items) {
+    const x = Math.round((t.x ?? 0) * scale);
+    const y = Math.round((t.y ?? 0) * scale);
     const fs = Math.max(1, Math.round((t.fontSize ?? 22) * scale));
-    const wt = t.weight ?? 700;
-    const ls = (t.letterSpacing ?? 0) * scale;
-    const anchor = t.align === 'center' ? 'middle' : t.align === 'right' ? 'end' : 'start';
-    const fill = t.color || '#000';
-    const raw  = t.text != null ? t.text : (values[t.key] ?? '');
+    const wantBold = (t.weight ?? 700) >= 700;
+
+    // Ask for Lora first; fall back to explicit aliases, then generic serif.
+    const familyList = wantBold
+      ? `"Lora","Lora-Bold","Lora-Regular",serif`
+      : `"Lora","Lora-Regular","Lora-Bold",serif`;
+
+    // IMPORTANT: include bold/normal keyword so Canvas selects the correct face
+    ctx.font = `${wantBold ? 'bold' : 'normal'} ${fs}px ${familyList}`;
+    ctx.textAlign = t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left';
+    ctx.fillStyle = t.color || '#000';
+
+    const raw = t.text != null ? t.text : (values[t.key] ?? '');
 
     if (t.width && t.width > 0) {
-      const maxW       = Math.round(t.width * scale);
-      const baseLH     = t.lineHeight ?? Math.round((t.fontSize ?? 22) * 1.25);
-      const lineHeight = Math.max(1, Math.round(baseLH * scale));
-      let lines        = breakLines(raw, maxW, fs, ls);
+      const maxW = Math.round(t.width * scale);
+      const baseLH = t.lineHeight ?? Math.round((t.fontSize ?? 22) * 1.25);
+      const lh = Math.max(1, Math.round(baseLH * scale));
+      let lines = wrapLines(raw, maxW);
 
       if (t.maxLines && lines.length > t.maxLines) {
         const keep = Math.max(1, t.maxLines - 1);
         const carry = lines.slice(keep).join(' ');
         lines = lines.slice(0, keep);
-        const charPx = fs * 0.55 + ls;
-        const maxChars = Math.max(1, Math.floor(maxW / charPx) - 1);
-        const last = (lines[lines.length - 1] + ' ' + carry).trim();
-        lines[lines.length - 1] = last.slice(0, maxChars).trimEnd() + '…';
+        const ell = '…';
+        let last = (lines[lines.length - 1] + ' ' + carry).trim();
+        while (last.length && ctx.measureText(last + ell).width > maxW) last = last.slice(0, -1);
+        lines[lines.length - 1] = last + ell;
       }
 
-      const tspans = lines.map((line, i) =>
-        `<tspan x="${x}" dy="${i === 0 ? 0 : lineHeight}">${esc(line)}</tspan>`
-      ).join('');
-
-      return `<text x="${x}" y="${y}" font-size="${fs}" font-weight="${wt}" text-anchor="${anchor}" letter-spacing="${ls}" fill="${fill}">${tspans}</text>`;
+      for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], x, y + i * lh);
+    } else {
+      ctx.fillText(String(raw ?? ''), x, y);
     }
+  }
 
-    return `<text x="${x}" y="${y}" font-size="${fs}" font-weight="${wt}" text-anchor="${anchor}" letter-spacing="${ls}" fill="${fill}">${esc(raw)}</text>`;
-  });
-
-  const fontCss = await getLoraCss();   // embedded WOFF2 or fallback
-  const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-  <style>
-    ${fontCss}
-    text { font-family: 'Lora', serif; dominant-baseline: hanging; text-rendering: optimizeLegibility; }
-  </style>
-  ${chunks.join('')}
-</svg>`;
-  return Buffer.from(svg);
+  return canvas.toBuffer('image/png');
 }
 
 /* ------------------------------- SUBMIT API ------------------------------- */
-/**
- * Creates Report + nested details, compresses specimen (~50KB),
- * uploads to Cloudinary, updates metadata, returns full report.
- */
+// (unchanged)
 export async function submitReport({
   type,
   reportNumber,
@@ -189,10 +180,10 @@ export async function submitReport({
   /** @type {Record<string, any>} */
   const nested = {};
   switch (type) {
-    case 'GEMSTONE':  nested.gemstone  = { create: details }; break;
-    case 'DIAMOND':   nested.diamond   = { create: details }; break;
+    case 'GEMSTONE': nested.gemstone = { create: details }; break;
+    case 'DIAMOND': nested.diamond = { create: details }; break;
     case 'JEWELLERY': nested.jewellery = { create: details }; break;
-    case 'GOLD':      nested.gold      = { create: details }; break;
+    case 'GOLD': nested.gold = { create: details }; break;
     case 'RUDRAKSHA': nested.rudraksha = { create: details }; break;
     default: throw new HttpError(400, 'Unsupported type');
   }
@@ -202,7 +193,7 @@ export async function submitReport({
       type,
       ...(reportNumber ? { reportNumber } : {}),
       qrCode: randomCode(18),
-      templateCardVersion:  templateCardVersion  ?? DEFAULT_CARD_VERSION,
+      templateCardVersion: templateCardVersion ?? DEFAULT_CARD_VERSION,
       templateSheetVersion: templateSheetVersion ?? DEFAULT_SHEET_VERSION,
       specimenImageBucket: 'cloudinary',
       specimenImageKey: '',
@@ -222,25 +213,25 @@ export async function submitReport({
   try {
     normalized = await compressPromise;
   } catch (err) {
-    try { await prisma.report.delete({ where: { id: base.id } }); } catch {}
+    try { await prisma.report.delete({ where: { id: base.id } }); } catch { }
     throw err;
   }
 
-  const publicId  = cloudinaryPublicIdFor(base.id, base.reportNumber);
+  const publicId = cloudinaryPublicIdFor(base.id, base.reportNumber);
   const uploadRes = await uploadBufferToCloudinary(normalized.buffer, publicId);
 
   return prisma.report.update({
     where: { id: base.id },
     data: {
-      specimenImageKey:   uploadRes.public_id,
-      specimenImageMime:  normalized.mime,
-      specimenImageSize:  uploadRes.bytes  ?? normalized.size,
-      specimenImageWidth: uploadRes.width  ?? normalized.width  ?? 0,
+      specimenImageKey: uploadRes.public_id,
+      specimenImageMime: normalized.mime,
+      specimenImageSize: uploadRes.bytes ?? normalized.size,
+      specimenImageWidth: uploadRes.width ?? normalized.width ?? 0,
       specimenImageHeight: uploadRes.height ?? normalized.height ?? 0,
       specimenImageSha256: normalized.sha256,
-      specimenImageUrl:     uploadRes.secure_url,
+      specimenImageUrl: uploadRes.secure_url,
       specimenImageVersion: uploadRes.version ?? null,
-      specimenImageFormat:  uploadRes.format  ?? null,
+      specimenImageFormat: uploadRes.format ?? null,
     },
     include: { gemstone: true, diamond: true, jewellery: true, gold: true, rudraksha: true },
   });
@@ -259,7 +250,7 @@ export async function renderCardForReport(report) {
   }
 
   const meta = await sharp(bg).metadata();
-  const W = meta.width  || descriptor.canvas?.width  || 1004;
+  const W = meta.width || descriptor.canvas?.width || 1004;
   const H = meta.height || descriptor.canvas?.height || 650;
   const outW = Math.round(W * CARD_RENDER_SCALE);
   const outH = Math.round(H * CARD_RENDER_SCALE);
@@ -275,12 +266,12 @@ export async function renderCardForReport(report) {
     const resp = await fetch(report.specimenImageUrl);
     if (resp.ok) {
       const buf = Buffer.from(await resp.arrayBuffer());
-      const w = Math.round(sb.width  * CARD_RENDER_SCALE);
+      const w = Math.round(sb.width * CARD_RENDER_SCALE);
       const h = Math.round(sb.height * CARD_RENDER_SCALE);
 
       const fitted = await sharp(buf)
         .rotate()
-        .resize({ width: w, height: h, fit: sb.fit === 'contain' ? 'contain' : 'cover', position: 'centre', background: { r:255,g:255,b:255,alpha:1 }})
+        .resize({ width: w, height: h, fit: sb.fit === 'contain' ? 'contain' : 'cover', position: 'centre', background: { r: 255, g: 255, b: 255, alpha: 1 } })
         .toBuffer();
 
       const radius = (sb.radius ?? 24) * CARD_RENDER_SCALE;
@@ -296,8 +287,8 @@ export async function renderCardForReport(report) {
       const bc = sb.border?.color || '#d8a13a';
       const borderSvg = Buffer.from(
         `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-           <rect x="${bw/2}" y="${bw/2}" width="${w-bw}" height="${h-bw}"
-                 rx="${Math.max(0, radius - bw/2)}" ry="${Math.max(0, radius - bw/2)}"
+           <rect x="${bw / 2}" y="${bw / 2}" width="${w - bw}" height="${h - bw}"
+                 rx="${Math.max(0, radius - bw / 2)}" ry="${Math.max(0, radius - bw / 2)}"
                  fill="none" stroke="${bc}" stroke-width="${bw}"/>
          </svg>`
       );
@@ -313,10 +304,10 @@ export async function renderCardForReport(report) {
     composites.push({ input: qrBuf, left: Math.round(qb.x * CARD_RENDER_SCALE), top: Math.round(qb.y * CARD_RENDER_SCALE) });
   }
 
-  // Text overlay (SVG text + embedded Lora)
+  // Text overlay (CANVAS → PNG)
   const values = buildValues(report);
-  const textSvg = await makeTextOverlaySvgScaled(descriptor, outW, outH, values, CARD_RENDER_SCALE);
-  composites.push({ input: textSvg, left: 0, top: 0 });
+  const textPng = await renderTextOverlayCanvas(descriptor, outW, outH, values, CARD_RENDER_SCALE);
+  composites.push({ input: textPng, left: 0, top: 0 });
 
   const buffer = await base
     .composite(composites)
@@ -361,7 +352,7 @@ export async function renderLargeForReport(report) {
   }
 
   const meta = await sharp(bg).metadata();
-  const W = meta.width  || descriptor.canvas?.width  || 1080;
+  const W = meta.width || descriptor.canvas?.width || 1080;
   const H = meta.height || descriptor.canvas?.height || 1350;
   const outW = Math.round(W * SHEET_RENDER_SCALE);
   const outH = Math.round(H * SHEET_RENDER_SCALE);
@@ -377,12 +368,12 @@ export async function renderLargeForReport(report) {
     const resp = await fetch(report.specimenImageUrl);
     if (resp.ok) {
       const buf = Buffer.from(await resp.arrayBuffer());
-      const w = Math.round(sb.width  * SHEET_RENDER_SCALE);
+      const w = Math.round(sb.width * SHEET_RENDER_SCALE);
       const h = Math.round(sb.height * SHEET_RENDER_SCALE);
 
       const fitted = await sharp(buf)
         .rotate()
-        .resize({ width: w, height: h, fit: sb.fit === 'contain' ? 'contain' : 'cover', background: { r:255,g:255,b:255,alpha:1 }})
+        .resize({ width: w, height: h, fit: sb.fit === 'contain' ? 'contain' : 'cover', background: { r: 255, g: 255, b: 255, alpha: 1 } })
         .toBuffer();
 
       const radius = (sb.radius ?? 28) * SHEET_RENDER_SCALE;
@@ -399,8 +390,8 @@ export async function renderLargeForReport(report) {
       const bc = sb.border?.color || '#d8a13a';
       const borderSvg = Buffer.from(
         `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-           <rect x="${bw/2}" y="${bw/2}" width="${w-bw}" height="${h-bw}"
-                 rx="${Math.max(0, radius - bw/2)}" ry="${Math.max(0, radius - bw/2)}"
+           <rect x="${bw / 2}" y="${bw / 2}" width="${w - bw}" height="${h - bw}"
+                 rx="${Math.max(0, radius - bw / 2)}" ry="${Math.max(0, radius - bw / 2)}"
                  fill="none" stroke="${bc}" stroke-width="${bw}"/>
          </svg>`
       );
@@ -419,10 +410,10 @@ export async function renderLargeForReport(report) {
     composites.push({ input: qrBuf, left: Math.round(qb.x * SHEET_RENDER_SCALE), top: Math.round(qb.y * SHEET_RENDER_SCALE) });
   }
 
-  // texts
+  // texts (CANVAS → PNG)
   const values = buildValues(report);
-  const svg = await makeTextOverlaySvgScaled(descriptor, outW, outH, values, SHEET_RENDER_SCALE);
-  composites.push({ input: svg, left: 0, top: 0 });
+  const textPng = await renderTextOverlayCanvas(descriptor, outW, outH, values, SHEET_RENDER_SCALE);
+  composites.push({ input: textPng, left: 0, top: 0 });
 
   const buffer = await base
     .composite(composites)
@@ -452,6 +443,7 @@ export async function downloadLarge(req, res, next) {
   }
 }
 
+
 /* ------------------------------- LIST API -------------------------------- */
 
 export async function listReports(req, res, next) {
@@ -459,7 +451,7 @@ export async function listReports(req, res, next) {
     const limitRaw = Number(req.query.limit ?? 50);
     const limit = Math.min(Math.max(1, limitRaw || 50), 200);
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
-    const type   = typeof req.query.type   === 'string' ? req.query.type   : undefined;
+    const type = typeof req.query.type === 'string' ? req.query.type : undefined;
 
     const where = type ? { type } : undefined;
 
@@ -478,7 +470,7 @@ export async function listReports(req, res, next) {
     });
 
     const hasMore = rows.length > limit;
-    const sliced  = hasMore ? rows.slice(0, limit) : rows;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
 
     res.json({
       data: sliced.map(r => ({
@@ -541,10 +533,10 @@ function buildVerifyUrl(reportNumber, qrCode) {
 }
 function pickDetails(report) {
   switch (report.type) {
-    case 'GEMSTONE':  return report.gemstone  || null;
-    case 'DIAMOND':   return report.diamond   || null;
+    case 'GEMSTONE': return report.gemstone || null;
+    case 'DIAMOND': return report.diamond || null;
     case 'JEWELLERY': return report.jewellery || null;
-    case 'GOLD':      return report.gold      || null;
+    case 'GOLD': return report.gold || null;
     case 'RUDRAKSHA': return report.rudraksha || null;
     default: return null;
   }
@@ -621,17 +613,17 @@ export async function updateReportByNumber(req, res, next) {
     if (req.body?.qrCode && req.body.qrCode !== existing.qrCode) bad.push('qrCode');
     if (bad.length) throw new HttpError(400, `Cannot change: ${bad.join(', ')}`);
 
-    const status               = req.body?.status;
-    const templateCardVersion  = req.body?.templateCardVersion;
-    const templateA4Version    = req.body?.templateA4Version;
-    const renderSnapshot       = parseMaybeJSON(req.body?.renderSnapshot) ?? (typeof req.body?.renderSnapshot === 'object' ? req.body.renderSnapshot : undefined);
+    const status = req.body?.status;
+    const templateCardVersion = req.body?.templateCardVersion;
+    const templateA4Version = req.body?.templateA4Version;
+    const renderSnapshot = parseMaybeJSON(req.body?.renderSnapshot) ?? (typeof req.body?.renderSnapshot === 'object' ? req.body.renderSnapshot : undefined);
 
     /** @type {Record<string, any>} */
     const baseUpdate = {};
     if (status) baseUpdate.status = status;
     if (templateCardVersion) baseUpdate.templateCardVersion = templateCardVersion;
-    if (templateA4Version)   baseUpdate.templateA4Version   = templateA4Version;
-    if (renderSnapshot)      baseUpdate.renderSnapshot      = renderSnapshot;
+    if (templateA4Version) baseUpdate.templateA4Version = templateA4Version;
+    if (renderSnapshot) baseUpdate.renderSnapshot = renderSnapshot;
 
     const details = parseMaybeJSON(req.body?.details) ?? (typeof req.body?.details === 'object' ? req.body.details : undefined);
 
@@ -673,15 +665,15 @@ export async function updateReportByNumber(req, res, next) {
       updates.push(prisma.report.update({
         where: { id: existing.id },
         data: {
-          specimenImageKey:   uploadRes.public_id,
-          specimenImageMime:  normalized.mime,
-          specimenImageSize:  uploadRes.bytes  ?? normalized.size,
-          specimenImageWidth: uploadRes.width  ?? normalized.width  ?? 0,
+          specimenImageKey: uploadRes.public_id,
+          specimenImageMime: normalized.mime,
+          specimenImageSize: uploadRes.bytes ?? normalized.size,
+          specimenImageWidth: uploadRes.width ?? normalized.width ?? 0,
           specimenImageHeight: uploadRes.height ?? normalized.height ?? 0,
           specimenImageSha256: normalized.sha256,
-          specimenImageUrl:     uploadRes.secure_url,
+          specimenImageUrl: uploadRes.secure_url,
           specimenImageVersion: uploadRes.version ?? null,
-          specimenImageFormat:  uploadRes.format  ?? null,
+          specimenImageFormat: uploadRes.format ?? null,
         }
       }));
     }

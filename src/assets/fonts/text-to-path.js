@@ -86,7 +86,7 @@ function wrapText(font, text, maxWidthPx, fontSizePx, letterSpacingPx) {
  * @param {number} scale overall scale factor
  * @returns {Promise<Buffer>}
  */
-export async function makeTextOverlaySvgScaledPaths(descriptor, width, height, values, scale) {
+export async function renderTextOverlayCanvas(descriptor, width, height, values, scale) {
   await loadFontsOnce();
 
   const items = descriptor.texts || [];
