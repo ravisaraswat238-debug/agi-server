@@ -10,7 +10,9 @@ import { PrismaClient } from '../generated/prisma/index.js';
 import { compressToTarget } from '../services/image.util.js';
 import { cloudinaryPublicIdFor, deletePublicId, uploadBufferToCloudinary } from '../lib/cloudinary.js';
 import { HttpError } from '../lib/http-error.js';
-import { getLoraCss } from '../assets/fonts/lora-embed.js';
+
+// ⬇️ NEW: import path-based text renderer
+import { makeTextOverlaySvgScaledPaths } from '../assets/fonts/text-to-path.js';
 
 /* --------------------------------- config --------------------------------- */
 
@@ -85,87 +87,8 @@ function resolveLargePaths(type) {
   };
 }
 
-/* -------------------- SVG overlay (scaled + word-wrapped) ------------------ */
-/**
- * @param {{texts?: Array<any>}} descriptor
- * @param {number} width
- * @param {number} height
- * @param {Record<string, any>} values
- * @param {number} scale
- */
-async function makeTextOverlaySvgScaled(descriptor, width, height, values, scale) {
-  const items = descriptor.texts || [];
-
-  const breakLines = (raw, maxWidthPx, fontSizePx, letterSpacingPx) => {
-    const words = String(raw ?? '').split(/\s+/);
-    const lines = [];
-    let cur = '';
-    const charPx = fontSizePx * 0.55 + (letterSpacingPx || 0);
-    const fits = (s) => (s.length * charPx) <= maxWidthPx;
-
-    for (const w of words) {
-      if (!cur) { cur = w; continue; }
-      const tryS = cur + ' ' + w;
-      if (fits(tryS)) cur = tryS;
-      else { lines.push(cur); cur = w; }
-    }
-    if (cur) lines.push(cur);
-    return lines;
-  };
-
-  const chunks = items.map((t) => {
-    const x  = Math.round((t.x ?? 0) * scale);
-    const y  = Math.round((t.y ?? 0) * scale);
-    const fs = Math.max(1, Math.round((t.fontSize ?? 22) * scale));
-    const wt = t.weight ?? 700;
-    const ls = (t.letterSpacing ?? 0) * scale;
-    const anchor = t.align === 'center' ? 'middle' : t.align === 'right' ? 'end' : 'start';
-    const fill = t.color || '#000';
-    const raw  = t.text != null ? t.text : (values[t.key] ?? '');
-
-    if (t.width && t.width > 0) {
-      const maxW       = Math.round(t.width * scale);
-      const baseLH     = t.lineHeight ?? Math.round((t.fontSize ?? 22) * 1.25);
-      const lineHeight = Math.max(1, Math.round(baseLH * scale));
-      let lines        = breakLines(raw, maxW, fs, ls);
-
-      if (t.maxLines && lines.length > t.maxLines) {
-        const keep = Math.max(1, t.maxLines - 1);
-        const carry = lines.slice(keep).join(' ');
-        lines = lines.slice(0, keep);
-        const charPx = fs * 0.55 + ls;
-        const maxChars = Math.max(1, Math.floor(maxW / charPx) - 1);
-        const last = (lines[lines.length - 1] + ' ' + carry).trim();
-        lines[lines.length - 1] = last.slice(0, maxChars).trimEnd() + '…';
-      }
-
-      const tspans = lines.map((line, i) =>
-        `<tspan x="${x}" dy="${i === 0 ? 0 : lineHeight}">${esc(line)}</tspan>`
-      ).join('');
-
-      return `<text x="${x}" y="${y}" font-size="${fs}" font-weight="${wt}" text-anchor="${anchor}" letter-spacing="${ls}" fill="${fill}">${tspans}</text>`;
-    }
-
-    return `<text x="${x}" y="${y}" font-size="${fs}" font-weight="${wt}" text-anchor="${anchor}" letter-spacing="${ls}" fill="${fill}">${esc(raw)}</text>`;
-  });
-
-  const fontCss = await getLoraCss();   // ← uses embedded WOFF2
-  const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-  <style>
-    ${fontCss}
-    text { font-family: 'Lora', serif; dominant-baseline: hanging; text-rendering: optimizeLegibility; }
-  </style>
-  ${chunks.join('')}
-</svg>`;
-  return Buffer.from(svg);
-}
-
 /* ------------------------------- SUBMIT API ------------------------------- */
-/**
- * Creates Report + nested details, compresses specimen (~50KB),
- * uploads to Cloudinary, updates metadata, returns full report.
- */
+// (unchanged)
 export async function submitReport({
   type,
   reportNumber,
@@ -312,9 +235,9 @@ export async function renderCardForReport(report) {
     composites.push({ input: qrBuf, left: Math.round(qb.x * CARD_RENDER_SCALE), top: Math.round(qb.y * CARD_RENDER_SCALE) });
   }
 
-  // Text overlay
+  // Text overlay (NOW path-based)
   const values = buildValues(report);
-  const textSvg = await makeTextOverlaySvgScaled(descriptor, outW, outH, values, CARD_RENDER_SCALE);
+  const textSvg = await makeTextOverlaySvgScaledPaths(descriptor, outW, outH, values, CARD_RENDER_SCALE);
   composites.push({ input: textSvg, left: 0, top: 0 });
 
   const buffer = await base
@@ -418,9 +341,9 @@ export async function renderLargeForReport(report) {
     composites.push({ input: qrBuf, left: Math.round(qb.x * SHEET_RENDER_SCALE), top: Math.round(qb.y * SHEET_RENDER_SCALE) });
   }
 
-  // texts
+  // texts (path-based)
   const values = buildValues(report);
-  const svg = await makeTextOverlaySvgScaled(descriptor, outW, outH, values, SHEET_RENDER_SCALE);
+  const svg = await makeTextOverlaySvgScaledPaths(descriptor, outW, outH, values, SHEET_RENDER_SCALE);
   composites.push({ input: svg, left: 0, top: 0 });
 
   const buffer = await base
