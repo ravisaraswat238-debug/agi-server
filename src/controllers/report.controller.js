@@ -10,6 +10,7 @@ import { PrismaClient } from '../generated/prisma/index.js';
 import { compressToTarget } from '../services/image.util.js';
 import { cloudinaryPublicIdFor, deletePublicId, uploadBufferToCloudinary } from '../lib/cloudinary.js';
 import { HttpError } from '../lib/http-error.js';
+import { getLoraCss } from '../assets/fonts/lora-embed.js';
 
 /* --------------------------------- config --------------------------------- */
 
@@ -84,29 +85,6 @@ function resolveLargePaths(type) {
   };
 }
 
-/* ------------------------- Lora font (embedded CSS) ------------------------ */
-let LORA_CSS_PROMISE;
-/** @returns {Promise<string>} */
-async function getLoraCss() {
-  if (!LORA_CSS_PROMISE) {
-    LORA_CSS_PROMISE = (async () => {
-      try {
-        const root = process.env.FONT_DIR || 'src/assets/fonts';
-        const reg  = await fs.readFile(path.resolve(process.cwd(), root, 'Lora-Regular.ttf'));
-        const bold = await fs.readFile(path.resolve(process.cwd(), root, 'Lora-Bold.ttf'));
-        return `
-@font-face{font-family:'Lora';src:url('data:font/ttf;base64,${reg.toString('base64')}') format('truetype');font-weight:400;font-style:normal;font-display:block}
-@font-face{font-family:'Lora';src:url('data:font/ttf;base64,${bold.toString('base64')}') format('truetype');font-weight:700;font-style:normal;font-display:block}
-        `.trim();
-      } catch {
-        // fonts not found → system serif fallback
-        return '';
-      }
-    })();
-  }
-  return LORA_CSS_PROMISE;
-}
-
 /* -------------------- SVG overlay (scaled + word-wrapped) ------------------ */
 /**
  * @param {{texts?: Array<any>}} descriptor
@@ -171,7 +149,7 @@ async function makeTextOverlaySvgScaled(descriptor, width, height, values, scale
     return `<text x="${x}" y="${y}" font-size="${fs}" font-weight="${wt}" text-anchor="${anchor}" letter-spacing="${ls}" fill="${fill}">${esc(raw)}</text>`;
   });
 
-  const fontCss = await getLoraCss();
+  const fontCss = await getLoraCss();   // ← uses embedded WOFF2
   const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <style>
