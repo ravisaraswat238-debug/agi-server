@@ -5,9 +5,8 @@ import {
   SubmitBodyBase,
   DetailsSchemaByType,
 } from '../dto/reportSchemas.js';
-import { deleteReportByNumber, downloadCard, downloadLarge, getReportByNumber, listReports, submitReport, updateReportByNumber } from '../controllers/report.controller.js';
-import { PrismaClient } from '../generated/prisma/index.js';
-const prisma = new PrismaClient();
+import { deleteReportByNumber, getRenderBundle, getReportByNumber, listReports, submitReport, updateReportByNumber } from '../controllers/report.controller.js';
+import { requireAdminAuth } from '../middleware/requireAdminAuth.js';
 
 const router = Router();
 const uploadImg = createMulterImage({ maxMB: 3 });
@@ -16,6 +15,8 @@ function parseMaybeJson(v) {
   if (typeof v === 'string') { try { return JSON.parse(v); } catch { return v; } }
   return v;
 }
+
+router.use(requireAdminAuth);
 
 router.post('/submit', uploadImg.single('specimen'), async (req, res, next) => {
   try {
@@ -47,11 +48,8 @@ router.post('/submit', uploadImg.single('specimen'), async (req, res, next) => {
   } catch (err) { next(err); }
 })
 
-//Get card report
-router.get('/:reportNumber/card.png',  downloadCard);
-
-//Get Large report
-router.get('/:reportNumber/large.png', downloadLarge);
+//Get bundle report
+router.get('/:reportNumber/render-bundle',  getRenderBundle);
 
 //Get all report
 router.get('/', listReports); 

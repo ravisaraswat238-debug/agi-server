@@ -4,37 +4,32 @@
 import crypto from 'crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import QRCode from 'qrcode';
-import sharp from 'sharp';
-import { createCanvas } from '@napi-rs/canvas';
 import { PrismaClient } from '../generated/prisma/index.js';
 import { compressToTarget } from '../services/image.util.js';
 import { cloudinaryPublicIdFor, deletePublicId, uploadBufferToCloudinary } from '../lib/cloudinary.js';
 import { HttpError } from '../lib/http-error.js';
-import { registerLoraFonts } from '../assets/fonts/lora-canvas.js';
 
 /* --------------------------------- config --------------------------------- */
 
 const prisma = new PrismaClient();
 
-const DEFAULT_CARD_VERSION = process.env.DEFAULT_CARD_VERSION || 'gemstone-card-v1';
+const DEFAULT_CARD_VERSION  = process.env.DEFAULT_CARD_VERSION  || 'gemstone-card-v1';
 const DEFAULT_SHEET_VERSION = process.env.DEFAULT_SHEET_VERSION || 'gemstone-large-v1';
 
-const TEMPLATES_ROOT = process.env.TEMPLATES_ROOT || 'src/templates';
-const CARD_BG_BASENAME = process.env.CARD_BG_BASENAME || 'card-1004x650@300.jpg';
-const LARGE_BG_BASENAME = process.env.LARGE_BG_BASENAME || 'large-1080x1350.jpg';
+const TEMPLATES_ROOT             = process.env.TEMPLATES_ROOT             || 'src/templates';
+const PUBLIC_TEMPLATES_BASE_URL  = process.env.PUBLIC_TEMPLATES_BASE_URL  || '/templates'; // served by your FE/CDN
+const CARD_BG_BASENAME           = process.env.CARD_BG_BASENAME           || 'card-1004x650@300.jpg';
+const LARGE_BG_BASENAME          = process.env.LARGE_BG_BASENAME          || 'large-1080x1350.jpg';
 
-const CARD_RENDER_SCALE = Number(process.env.CARD_RENDER_SCALE || 2);
-const SHEET_RENDER_SCALE = Number(process.env.SHEET_RENDER_SCALE || 2);
+const CARD_RENDER_SCALE   = Number(process.env.CARD_RENDER_SCALE  || 2);
+const SHEET_RENDER_SCALE  = Number(process.env.SHEET_RENDER_SCALE || 2);
 
 /* ------------------------------ small helpers ----------------------------- */
 
 function randomCode(len = 18) {
   return crypto.randomBytes(Math.ceil(len * 0.75)).toString('base64url').slice(0, len);
 }
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-}
+
 function buildValues(report) {
   const d = report.gemstone ?? report.diamond ?? report.jewellery ?? report.gold ?? report.rudraksha ?? {};
   return {
@@ -64,6 +59,7 @@ function buildValues(report) {
     type: report.type,
   };
 }
+
 function qrContent(report) {
   const base = process.env.VERIFY_BASE_URL || 'https://example.com/verify';
   const u = new URL(base);
@@ -71,93 +67,56 @@ function qrContent(report) {
   u.searchParams.set('code', report.qrCode);
   return u.toString();
 }
-function resolveCardPaths(type) {
+
+function resolveDescriptorPath(type, variant /* 'card' | 'large' */) {
   const typeDir = path.resolve(process.cwd(), TEMPLATES_ROOT, String(type).toLowerCase());
-  return {
-    json: path.join(typeDir, 'card.json'),
-    bg: path.resolve(process.cwd(), TEMPLATES_ROOT, 'backgrounds', CARD_BG_BASENAME),
-  };
-}
-function resolveLargePaths(type) {
-  const typeDir = path.resolve(process.cwd(), TEMPLATES_ROOT, String(type).toLowerCase());
-  return {
-    json: path.join(typeDir, 'large.json'),
-    bg: path.resolve(process.cwd(), TEMPLATES_ROOT, 'backgrounds', LARGE_BG_BASENAME),
-  };
+  const json = path.join(typeDir, variant === 'large' ? 'large.json' : 'card.json');
+  return json;
 }
 
-/* -------------------- Canvas text overlay (wrap + scale) ------------------- */
-/**
- * Draws all descriptor.texts on a canvas using Lora and returns a PNG buffer.
- * Honors: x/y, fontSize, weight (>=700->bold), align, color, width/lineHeight/maxLines
- */
-async function renderTextOverlayCanvas(descriptor, width, height, values, scale) {
-  await registerLoraFonts();
+function backgroundUrlFor(variant /* 'card' | 'large' */) {
+  const file = variant === 'large' ? LARGE_BG_BASENAME : CARD_BG_BASENAME;
+  return `${PUBLIC_TEMPLATES_BASE_URL}/backgrounds/${file}`;
+}
 
-  const canvas = createCanvas(width, height);
-  const ctx = canvas.getContext('2d');
-  ctx.textBaseline = 'top';
-
-  const items = descriptor.texts || [];
-
-  const wrapLines = (raw, maxW) => {
-    const words = String(raw ?? '').split(/\s+/);
-    const lines = [];
-    let line = '';
-    for (const w of words) {
-      const test = line ? line + ' ' + w : w;
-      if (ctx.measureText(test).width <= maxW) line = test;
-      else { if (line) lines.push(line); line = w; }
-    }
-    if (line) lines.push(line);
-    return lines;
-  };
-
-  for (const t of items) {
-    const x = Math.round((t.x ?? 0) * scale);
-    const y = Math.round((t.y ?? 0) * scale);
-    const fs = Math.max(1, Math.round((t.fontSize ?? 22) * scale));
-    const wantBold = (t.weight ?? 700) >= 700;
-
-    // Ask for Lora first; fall back to explicit aliases, then generic serif.
-    const familyList = wantBold
-      ? `"Lora","Lora-Bold","Lora-Regular",serif`
-      : `"Lora","Lora-Regular","Lora-Bold",serif`;
-
-    // IMPORTANT: include bold/normal keyword so Canvas selects the correct face
-    ctx.font = `${wantBold ? 'bold' : 'normal'} ${fs}px ${familyList}`;
-    ctx.textAlign = t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left';
-    ctx.fillStyle = t.color || '#000';
-
-    const raw = t.text != null ? t.text : (values[t.key] ?? '');
-
-    if (t.width && t.width > 0) {
-      const maxW = Math.round(t.width * scale);
-      const baseLH = t.lineHeight ?? Math.round((t.fontSize ?? 22) * 1.25);
-      const lh = Math.max(1, Math.round(baseLH * scale));
-      let lines = wrapLines(raw, maxW);
-
-      if (t.maxLines && lines.length > t.maxLines) {
-        const keep = Math.max(1, t.maxLines - 1);
-        const carry = lines.slice(keep).join(' ');
-        lines = lines.slice(0, keep);
-        const ell = '…';
-        let last = (lines[lines.length - 1] + ' ' + carry).trim();
-        while (last.length && ctx.measureText(last + ell).width > maxW) last = last.slice(0, -1);
-        lines[lines.length - 1] = last + ell;
-      }
-
-      for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], x, y + i * lh);
-    } else {
-      ctx.fillText(String(raw ?? ''), x, y);
-    }
+/** Load descriptor JSON from repo */
+async function loadDescriptor(type, variant) {
+  const jsonPath = resolveDescriptorPath(type, variant);
+  try {
+    return JSON.parse(await fs.readFile(jsonPath, 'utf8'));
+  } catch {
+    throw new HttpError(500, `Descriptor not found for "${type}" (${variant}) at ${jsonPath}`);
   }
+}
 
-  return canvas.toBuffer('image/png');
+/** Build the render bundle sent to the frontend */
+async function buildRenderBundle(report, variant /* 'card' | 'large' */) {
+  const descriptor = await loadDescriptor(report.type, variant);
+  const values     = buildValues(report);
+
+  return {
+    template: {
+      type: report.type,
+      variant,                                 // 'card' | 'large'
+      id: variant === 'large'
+        ? (report.templateSheetVersion || DEFAULT_SHEET_VERSION)
+        : (report.templateCardVersion  || DEFAULT_CARD_VERSION),
+      version: Date.now(),                     // optional: bump if you want cache-busting
+      bgUrl: backgroundUrlFor(variant),
+      suggestedScale: variant === 'large' ? SHEET_RENDER_SCALE : CARD_RENDER_SCALE,
+    },
+    descriptor,                                // positions, sizes, etc.
+    values,                                    // all report fields flattened
+    specimenUrl: report.specimenImageUrl || null,
+    qrContent: qrContent(report),              // FE will draw QR from this string
+  };
 }
 
 /* ------------------------------- SUBMIT API ------------------------------- */
-// (unchanged)
+/**
+ * Creates Report + nested details, compresses specimen (~50KB),
+ * uploads to Cloudinary, updates metadata, returns full report.
+ */
 export async function submitReport({
   type,
   reportNumber,
@@ -180,10 +139,10 @@ export async function submitReport({
   /** @type {Record<string, any>} */
   const nested = {};
   switch (type) {
-    case 'GEMSTONE': nested.gemstone = { create: details }; break;
-    case 'DIAMOND': nested.diamond = { create: details }; break;
+    case 'GEMSTONE':  nested.gemstone  = { create: details }; break;
+    case 'DIAMOND':   nested.diamond   = { create: details }; break;
     case 'JEWELLERY': nested.jewellery = { create: details }; break;
-    case 'GOLD': nested.gold = { create: details }; break;
+    case 'GOLD':      nested.gold      = { create: details }; break;
     case 'RUDRAKSHA': nested.rudraksha = { create: details }; break;
     default: throw new HttpError(400, 'Unsupported type');
   }
@@ -193,7 +152,7 @@ export async function submitReport({
       type,
       ...(reportNumber ? { reportNumber } : {}),
       qrCode: randomCode(18),
-      templateCardVersion: templateCardVersion ?? DEFAULT_CARD_VERSION,
+      templateCardVersion:  templateCardVersion  ?? DEFAULT_CARD_VERSION,
       templateSheetVersion: templateSheetVersion ?? DEFAULT_SHEET_VERSION,
       specimenImageBucket: 'cloudinary',
       specimenImageKey: '',
@@ -213,236 +172,55 @@ export async function submitReport({
   try {
     normalized = await compressPromise;
   } catch (err) {
-    try { await prisma.report.delete({ where: { id: base.id } }); } catch { }
+    try { await prisma.report.delete({ where: { id: base.id } }); } catch {}
     throw err;
   }
 
-  const publicId = cloudinaryPublicIdFor(base.id, base.reportNumber);
+  const publicId  = cloudinaryPublicIdFor(base.id, base.reportNumber);
   const uploadRes = await uploadBufferToCloudinary(normalized.buffer, publicId);
 
   return prisma.report.update({
     where: { id: base.id },
     data: {
-      specimenImageKey: uploadRes.public_id,
-      specimenImageMime: normalized.mime,
-      specimenImageSize: uploadRes.bytes ?? normalized.size,
-      specimenImageWidth: uploadRes.width ?? normalized.width ?? 0,
+      specimenImageKey:   uploadRes.public_id,
+      specimenImageMime:  normalized.mime,
+      specimenImageSize:  uploadRes.bytes  ?? normalized.size,
+      specimenImageWidth: uploadRes.width  ?? normalized.width  ?? 0,
       specimenImageHeight: uploadRes.height ?? normalized.height ?? 0,
       specimenImageSha256: normalized.sha256,
-      specimenImageUrl: uploadRes.secure_url,
+      specimenImageUrl:     uploadRes.secure_url,
       specimenImageVersion: uploadRes.version ?? null,
-      specimenImageFormat: uploadRes.format ?? null,
+      specimenImageFormat:  uploadRes.format  ?? null,
     },
     include: { gemstone: true, diamond: true, jewellery: true, gold: true, rudraksha: true },
   });
 }
 
-/* --------------------------- CARD RENDER + API --------------------------- */
-
-export async function renderCardForReport(report) {
-  const { json, bg } = resolveCardPaths(report.type);
-
-  let descriptor;
+/* ------------------------------- BUNDLES ---------------------------------- */
+/**
+ * GET /api/reports/:reportNumber/render-bundle?variant=card|large
+ * Returns the complete JSON needed by the frontend to render the report.
+ */
+export async function getRenderBundle(req, res, next) {
   try {
-    descriptor = JSON.parse(await fs.readFile(json, 'utf8'));
-  } catch {
-    throw new HttpError(500, `Card descriptor not found for "${report.type}" at ${json}`);
-  }
+    const reportNumber = String(req.params.reportNumber || '').trim();
+    const variantRaw   = String(req.query.variant || 'card').toLowerCase();
+    const variant = variantRaw === 'large' ? 'large' : 'card';
 
-  const meta = await sharp(bg).metadata();
-  const W = meta.width || descriptor.canvas?.width || 1004;
-  const H = meta.height || descriptor.canvas?.height || 650;
-  const outW = Math.round(W * CARD_RENDER_SCALE);
-  const outH = Math.round(H * CARD_RENDER_SCALE);
+    if (!reportNumber) throw new HttpError(400, 'reportNumber is required');
 
-  let base = sharp(bg).resize({ width: outW, height: outH, fit: 'cover' });
-
-  /** @type {Array<import('sharp').OverlayOptions>} */
-  const composites = [];
-
-  // Specimen (rounded + optional border)
-  const sb = descriptor.specimen || descriptor.specimenBox;
-  if (sb && report.specimenImageUrl) {
-    const resp = await fetch(report.specimenImageUrl);
-    if (resp.ok) {
-      const buf = Buffer.from(await resp.arrayBuffer());
-      const w = Math.round(sb.width * CARD_RENDER_SCALE);
-      const h = Math.round(sb.height * CARD_RENDER_SCALE);
-
-      const fitted = await sharp(buf)
-        .rotate()
-        .resize({ width: w, height: h, fit: sb.fit === 'contain' ? 'contain' : 'cover', position: 'centre', background: { r: 255, g: 255, b: 255, alpha: 1 } })
-        .toBuffer();
-
-      const radius = (sb.radius ?? 24) * CARD_RENDER_SCALE;
-      const maskSvg = Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-           <rect x="0" y="0" width="${w}" height="${h}" rx="${radius}" ry="${radius}" fill="#fff"/>
-         </svg>`
-      );
-      const rounded = await sharp(fitted).composite([{ input: maskSvg, blend: 'dest-in' }]).png().toBuffer();
-      composites.push({ input: rounded, left: Math.round(sb.x * CARD_RENDER_SCALE), top: Math.round(sb.y * CARD_RENDER_SCALE) });
-
-      const bw = (sb.border?.width || 6) * CARD_RENDER_SCALE;
-      const bc = sb.border?.color || '#d8a13a';
-      const borderSvg = Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-           <rect x="${bw / 2}" y="${bw / 2}" width="${w - bw}" height="${h - bw}"
-                 rx="${Math.max(0, radius - bw / 2)}" ry="${Math.max(0, radius - bw / 2)}"
-                 fill="none" stroke="${bc}" stroke-width="${bw}"/>
-         </svg>`
-      );
-      composites.push({ input: borderSvg, left: Math.round(sb.x * CARD_RENDER_SCALE), top: Math.round(sb.y * CARD_RENDER_SCALE) });
-    }
-  }
-
-  // QR
-  const qb = descriptor.qr || descriptor.qrBox;
-  if (qb) {
-    const size = Math.round((qb.size ?? qb.width ?? 120) * CARD_RENDER_SCALE);
-    const qrBuf = await QRCode.toBuffer(qrContent(report), { type: 'png', width: size, margin: 0 });
-    composites.push({ input: qrBuf, left: Math.round(qb.x * CARD_RENDER_SCALE), top: Math.round(qb.y * CARD_RENDER_SCALE) });
-  }
-
-  // Text overlay (CANVAS → PNG)
-  const values = buildValues(report);
-  const textPng = await renderTextOverlayCanvas(descriptor, outW, outH, values, CARD_RENDER_SCALE);
-  composites.push({ input: textPng, left: 0, top: 0 });
-
-  const buffer = await base
-    .composite(composites)
-    .withMetadata({ density: CARD_RENDER_SCALE >= 3 ? 600 : 300 })
-    .png({ compressionLevel: 9, adaptiveFiltering: true })
-    .toBuffer();
-
-  return { buffer, contentType: 'image/png', filename: `${report.reportNumber}_card.png` };
-}
-
-/** GET /api/reports/:reportNumber/card.png */
-export async function downloadCard(req, res, next) {
-  try {
-    const reportNumber = String(req.params.reportNumber);
-    const report = await prisma.report.findUnique({
-      where: { reportNumber },
-      include: { gemstone: true, diamond: true, jewellery: true, gold: true, rudraksha: true },
-    });
-    if (!report) throw new HttpError(404, 'Report not found');
-    if (!report.templateCardVersion) throw new HttpError(400, 'templateCardVersion missing on report');
-
-    const { buffer, contentType, filename } = await renderCardForReport(report);
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.end(buffer);
-  } catch (err) {
-    next(err);
-  }
-}
-
-/* --------------------------- LARGE RENDER + API --------------------------- */
-
-export async function renderLargeForReport(report) {
-  const { json, bg } = resolveLargePaths(report.type);
-
-  let descriptor;
-  try {
-    descriptor = JSON.parse(await fs.readFile(json, 'utf8'));
-  } catch {
-    throw new HttpError(500, `Large descriptor not found for "${report.type}" at ${json}`);
-  }
-
-  const meta = await sharp(bg).metadata();
-  const W = meta.width || descriptor.canvas?.width || 1080;
-  const H = meta.height || descriptor.canvas?.height || 1350;
-  const outW = Math.round(W * SHEET_RENDER_SCALE);
-  const outH = Math.round(H * SHEET_RENDER_SCALE);
-
-  let base = sharp(bg).resize({ width: outW, height: outH, fit: 'cover' });
-
-  /** @type {Array<import('sharp').OverlayOptions>} */
-  const composites = [];
-
-  // specimen
-  const sb = descriptor.specimen;
-  if (sb && report.specimenImageUrl) {
-    const resp = await fetch(report.specimenImageUrl);
-    if (resp.ok) {
-      const buf = Buffer.from(await resp.arrayBuffer());
-      const w = Math.round(sb.width * SHEET_RENDER_SCALE);
-      const h = Math.round(sb.height * SHEET_RENDER_SCALE);
-
-      const fitted = await sharp(buf)
-        .rotate()
-        .resize({ width: w, height: h, fit: sb.fit === 'contain' ? 'contain' : 'cover', background: { r: 255, g: 255, b: 255, alpha: 1 } })
-        .toBuffer();
-
-      const radius = (sb.radius ?? 28) * SHEET_RENDER_SCALE;
-      const maskSvg = Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-           <rect x="0" y="0" width="${w}" height="${h}" rx="${radius}" ry="${radius}" fill="#fff"/>
-         </svg>`
-      );
-      const rounded = await sharp(fitted).composite([{ input: maskSvg, blend: 'dest-in' }]).png().toBuffer();
-      composites.push({ input: rounded, left: Math.round(sb.x * SHEET_RENDER_SCALE), top: Math.round(sb.y * SHEET_RENDER_SCALE) });
-
-      // border
-      const bw = (sb.border?.width || 8) * SHEET_RENDER_SCALE;
-      const bc = sb.border?.color || '#d8a13a';
-      const borderSvg = Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-           <rect x="${bw / 2}" y="${bw / 2}" width="${w - bw}" height="${h - bw}"
-                 rx="${Math.max(0, radius - bw / 2)}" ry="${Math.max(0, radius - bw / 2)}"
-                 fill="none" stroke="${bc}" stroke-width="${bw}"/>
-         </svg>`
-      );
-      composites.push({ input: borderSvg, left: Math.round(sb.x * SHEET_RENDER_SCALE), top: Math.round(sb.y * SHEET_RENDER_SCALE) });
-    }
-  }
-
-  // QR (optional)
-  const qb = descriptor.qr;
-  if (qb) {
-    const qrBuf = await QRCode.toBuffer(qrContent(report), {
-      type: 'png',
-      width: Math.round((qb.size ?? 140) * SHEET_RENDER_SCALE),
-      margin: 0,
-    });
-    composites.push({ input: qrBuf, left: Math.round(qb.x * SHEET_RENDER_SCALE), top: Math.round(qb.y * SHEET_RENDER_SCALE) });
-  }
-
-  // texts (CANVAS → PNG)
-  const values = buildValues(report);
-  const textPng = await renderTextOverlayCanvas(descriptor, outW, outH, values, SHEET_RENDER_SCALE);
-  composites.push({ input: textPng, left: 0, top: 0 });
-
-  const buffer = await base
-    .composite(composites)
-    .withMetadata({ density: SHEET_RENDER_SCALE >= 3 ? 600 : 300 })
-    .png({ compressionLevel: 9, adaptiveFiltering: true })
-    .toBuffer();
-
-  return { buffer, contentType: 'image/png', filename: `${report.reportNumber}_large.png` };
-}
-
-/** GET /api/reports/:reportNumber/large.png */
-export async function downloadLarge(req, res, next) {
-  try {
-    const reportNumber = String(req.params.reportNumber);
     const report = await prisma.report.findUnique({
       where: { reportNumber },
       include: { gemstone: true, diamond: true, jewellery: true, gold: true, rudraksha: true },
     });
     if (!report) throw new HttpError(404, 'Report not found');
 
-    const rendered = await renderLargeForReport(report);
-    res.setHeader('Content-Type', rendered.contentType);
-    res.setHeader('Content-Disposition', `attachment; filename="${rendered.filename}"`);
-    res.send(rendered.buffer);
+    const bundle = await buildRenderBundle(report, variant);
+    return res.status(200).json(bundle);
   } catch (err) {
     next(err);
   }
 }
-
 
 /* ------------------------------- LIST API -------------------------------- */
 
@@ -451,7 +229,7 @@ export async function listReports(req, res, next) {
     const limitRaw = Number(req.query.limit ?? 50);
     const limit = Math.min(Math.max(1, limitRaw || 50), 200);
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
-    const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const type   = typeof req.query.type   === 'string' ? req.query.type   : undefined;
 
     const where = type ? { type } : undefined;
 
@@ -470,7 +248,7 @@ export async function listReports(req, res, next) {
     });
 
     const hasMore = rows.length > limit;
-    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const sliced  = hasMore ? rows.slice(0, limit) : rows;
 
     res.json({
       data: sliced.map(r => ({
@@ -533,10 +311,10 @@ function buildVerifyUrl(reportNumber, qrCode) {
 }
 function pickDetails(report) {
   switch (report.type) {
-    case 'GEMSTONE': return report.gemstone || null;
-    case 'DIAMOND': return report.diamond || null;
+    case 'GEMSTONE':  return report.gemstone  || null;
+    case 'DIAMOND':   return report.diamond   || null;
     case 'JEWELLERY': return report.jewellery || null;
-    case 'GOLD': return report.gold || null;
+    case 'GOLD':      return report.gold      || null;
     case 'RUDRAKSHA': return report.rudraksha || null;
     default: return null;
   }
@@ -544,7 +322,7 @@ function pickDetails(report) {
 
 /**
  * GET /api/reports/by-number/:reportNumber
- * Returns all information for a single report (base + type-specific row).
+ * Returns full DB record + a flattened `details` and a verify URL.
  */
 export async function getReportByNumber(req, res, next) {
   try {
@@ -576,6 +354,12 @@ export async function getReportByNumber(req, res, next) {
 
 /* --------------------------------- UPDATE -------------------------------- */
 
+function parseMaybeJSON(val) {
+  if (val == null) return undefined;
+  if (typeof val !== 'string') return val;
+  try { return JSON.parse(val); } catch { return undefined; }
+}
+
 /**
  * PUT /api/reports/by-number/:reportNumber
  * Immutable: type, reportNumber, qrCode
@@ -587,12 +371,6 @@ export async function getReportByNumber(req, res, next) {
  *   - details?: object (fields for the specific type)
  *   - specimen?: file (multipart only) -> compress & replace
  */
-function parseMaybeJSON(val) {
-  if (val == null) return undefined;
-  if (typeof val !== 'string') return val;
-  try { return JSON.parse(val); } catch { return undefined; }
-}
-
 export async function updateReportByNumber(req, res, next) {
   try {
     const reportNumber = String(req.params.reportNumber || '').trim();
@@ -606,24 +384,23 @@ export async function updateReportByNumber(req, res, next) {
     });
     if (!existing) throw new HttpError(404, 'Report not found');
 
-    // Guard: do not allow changing immutable fields
     const bad = [];
     if (req.body?.type && req.body.type !== existing.type) bad.push('type');
     if (req.body?.reportNumber && req.body.reportNumber !== existing.reportNumber) bad.push('reportNumber');
     if (req.body?.qrCode && req.body.qrCode !== existing.qrCode) bad.push('qrCode');
     if (bad.length) throw new HttpError(400, `Cannot change: ${bad.join(', ')}`);
 
-    const status = req.body?.status;
-    const templateCardVersion = req.body?.templateCardVersion;
-    const templateA4Version = req.body?.templateA4Version;
-    const renderSnapshot = parseMaybeJSON(req.body?.renderSnapshot) ?? (typeof req.body?.renderSnapshot === 'object' ? req.body.renderSnapshot : undefined);
+    const status               = req.body?.status;
+    const templateCardVersion  = req.body?.templateCardVersion;
+    const templateA4Version    = req.body?.templateA4Version;
+    const renderSnapshot       = parseMaybeJSON(req.body?.renderSnapshot) ?? (typeof req.body?.renderSnapshot === 'object' ? req.body.renderSnapshot : undefined);
 
     /** @type {Record<string, any>} */
     const baseUpdate = {};
     if (status) baseUpdate.status = status;
     if (templateCardVersion) baseUpdate.templateCardVersion = templateCardVersion;
-    if (templateA4Version) baseUpdate.templateA4Version = templateA4Version;
-    if (renderSnapshot) baseUpdate.renderSnapshot = renderSnapshot;
+    if (templateA4Version)   baseUpdate.templateA4Version   = templateA4Version;
+    if (renderSnapshot)      baseUpdate.renderSnapshot      = renderSnapshot;
 
     const details = parseMaybeJSON(req.body?.details) ?? (typeof req.body?.details === 'object' ? req.body.details : undefined);
 
@@ -665,15 +442,15 @@ export async function updateReportByNumber(req, res, next) {
       updates.push(prisma.report.update({
         where: { id: existing.id },
         data: {
-          specimenImageKey: uploadRes.public_id,
-          specimenImageMime: normalized.mime,
-          specimenImageSize: uploadRes.bytes ?? normalized.size,
-          specimenImageWidth: uploadRes.width ?? normalized.width ?? 0,
+          specimenImageKey:   uploadRes.public_id,
+          specimenImageMime:  normalized.mime,
+          specimenImageSize:  uploadRes.bytes  ?? normalized.size,
+          specimenImageWidth: uploadRes.width  ?? normalized.width  ?? 0,
           specimenImageHeight: uploadRes.height ?? normalized.height ?? 0,
           specimenImageSha256: normalized.sha256,
-          specimenImageUrl: uploadRes.secure_url,
+          specimenImageUrl:     uploadRes.secure_url,
           specimenImageVersion: uploadRes.version ?? null,
-          specimenImageFormat: uploadRes.format ?? null,
+          specimenImageFormat:  uploadRes.format  ?? null,
         }
       }));
     }
