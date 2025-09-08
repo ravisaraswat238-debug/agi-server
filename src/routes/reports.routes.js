@@ -55,12 +55,12 @@ router.get('/:reportNumber/render-bundle',  getRenderBundle);
 router.get('/', listReports); 
 
 //Get single report
-router.get('/by-number/:reportNumber', getReportByNumber);
+router.get('/:reportNumber', getReportByNumber);
 
 //Delete report
-router.delete('/by-number/:reportNumber', deleteReportByNumber);
+router.delete('/delete/:reportNumber', deleteReportByNumber);
 
 //Edit report
-router.put('/by-number/:reportNumber', uploadSpecimen.single('specimen'), updateReportByNumber);
+router.put('/:reportNumber', uploadSpecimen.single('specimen'), updateReportByNumber);
 
 export default router;
