@@ -1,4 +1,4 @@
-const whitelist = ['http://localhost:3000'];
+const whitelist = ['http://localhost:3000', 'https://agigemlab.netlify.app'];
 
 export const corsOptions = {
   origin: (origin, callback) => {
