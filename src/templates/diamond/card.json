@@ -14,7 +14,7 @@
 
   "texts": [
     { "text": "Report Number:",  "x": 40,  "y": 180, "fontSize": 26, "weight": 700, "color": "#000000" },
-    { "key":  "reportNumber",    "x": 275, "y": 180, "fontSize": 26, "weight": 700, "color": "#000000" },
+    { "key":  "reportNumber",    "x": 275, "y": 100, "fontSize": 26, "weight": 700, "color": "#000000" },
 
     { "text": "Weight:",         "x": 40,  "y": 220, "fontSize": 24, "weight": 700, "color": "#000000" },
     { "key":  "weight",          "x": 275, "y": 218, "fontSize": 24, "weight": 700, "color": "#000000" },
