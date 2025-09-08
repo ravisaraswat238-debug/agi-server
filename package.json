@@ -3,9 +3,11 @@
   "version": "1.0.0",
   "description": "",
   "main": "src/server.js",
+  "engines": { "node": ">=20" },
   "type": "module",
   "scripts": {
-    "dev": "nodemon src/server.js",
+    "dev": "node src/server.js",
+    "postinstall": "prisma generate",
     "build": "echo 'JS build not required' && exit 0",
     "start": "node src/server.js",
     "lint": "eslint .",

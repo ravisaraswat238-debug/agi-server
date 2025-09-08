@@ -56,3 +56,5 @@ app.use((err, _req, res, _next) => {
   if (status >= 500) console.error(err);
   return res.status(status).json({ message, code });
 });
+
+export default app;

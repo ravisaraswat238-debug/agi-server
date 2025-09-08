@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "functions": {
+    "api/index.js": {
+      "runtime": "nodejs20.x",
+      "includeFiles": [
+        "src/**",
+        "src/templates/**",
+        "src/generated/prisma/**",
+        "node_modules/.prisma/client/**"
+      ]
+    }
+  },
+  "routes": [
+    { "src": "/(.*)", "dest": "api/index.js" }
+  ],
+  "buildCommand": "",
+  "installCommand": "npm ci"
+}
