@@ -2,11 +2,11 @@
   "name": "agiserver",
   "version": "1.0.0",
   "description": "",
-  "main": "api/server.js",
+  "main": "api/index.js",
   "engines": { "node": "20.x" },
   "type": "module",
   "scripts": {
-    "dev": "node api/server.js",
+    "dev": "node api/index.js",
     "postinstall": "prisma generate",
     "build": "echo 'JS build not required' && exit 0",
     "start": "node src/server.js",

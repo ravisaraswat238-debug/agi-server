@@ -5,7 +5,7 @@ const port = process.env.PORT || 8000;
 
 // Start HTTP server
 const server = app.listen(port, () => {
-  console.log(`API running on http://localhost:${port}`);
+  console.log(`API running on http://localhost:8000`);
 });
 
 // Graceful shutdown (optional but nice)
