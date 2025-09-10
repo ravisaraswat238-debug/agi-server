@@ -14,8 +14,8 @@
   },
 
   "texts": [
-    { "text": "Report Number:", "x": 80,  "y": 280, "fontSize": 39, "weight": 700, "color": "#0f172a" },
-    { "key":  "reportNumber",   "x": 345, "y": 278, "fontSize": 39, "weight": 700, "color": "#0f172a" },
+    { "text": "Report Number:", "x": 80,  "y": 280, "fontSize": 35, "weight": 700, "color": "#0f172a" },
+    { "key":  "reportNumber",   "x": 375, "y": 278, "fontSize": 35, "weight": 700, "color": "#0f172a" },
 
     { "text": "Weight:",        "x": 80,  "y": 370, "fontSize": 33, "weight": 700, "color": "#111827" },
     { "key":  "weight",         "x": 345, "y": 368, "fontSize": 33, "weight": 700, "color": "#111827" },
