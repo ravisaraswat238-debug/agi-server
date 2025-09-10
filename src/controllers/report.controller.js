@@ -64,10 +64,9 @@ function buildValues(report) {
 }
 
 function qrContent(report) {
-  const base = process.env.VERIFY_BASE_URL || 'https://example.com/verify';
+  const base = process.env.VERIFY_BASE_URL || 'https://agigemlab.com/report';
   const u = new URL(base);
-  u.searchParams.set('num', report.reportNumber);
-  u.searchParams.set('code', report.qrCode);
+  u.searchParams.set('q', report.reportNumber);
   return u.toString();
 }
 
@@ -443,7 +442,7 @@ export async function deleteReportByNumber(req, res, next) {
  *  - two-step fetch to include only the needed type relation (smaller, faster)
  */
 function buildVerifyUrl(reportNumber, qrCode) {
-  const base = process.env.VERIFY_BASE_URL || 'https://example.com/verify';
+  const base = process.env.VERIFY_BASE_URL || 'https://agigemlab.com';
   const u = new URL(base);
   u.searchParams.set('num', reportNumber);
   if (qrCode) u.searchParams.set('code', qrCode);
