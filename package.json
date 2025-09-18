@@ -2,15 +2,16 @@
   "name": "agiserver",
   "version": "1.0.0",
   "description": "",
-  "main": "src/server.js",
   "type": "module",
+  "main": "src/server.js",
   "scripts": {
-    "dev": "node src/server.js",
+    "dev": "nodemon src/server.js",
     "postinstall": "prisma generate",
-    "build": "echo 'JS build not required' && exit 0",
-    "start": "node src/server.js",
-    "lint": "eslint .",
-    "create:admin": "node scripts/create-admin.js"
+    "build": "echo \"JS build not required\" && exit 0",
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "author": "",
   "license": "ISC",

@@ -1,14 +1,15 @@
+// src/server.js
 import 'dotenv/config';
 import app from './app.js';
 
-const port = process.env.PORT || 8000;
+const PORT = Number(process.env.PORT || 8000);
+const HOST = '0.0.0.0'; // important on Railway
 
-// Start HTTP server
-const server = app.listen(port, () => {
-  console.log(`API running on http://localhost:8000`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`API running on http://${HOST}:${PORT}`);
 });
 
-// Graceful shutdown (optional but nice)
+// Graceful shutdown
 function shutdown(signal) {
   console.log(`\n${signal} received. Shutting down...`);
   server.close(() => {
