@@ -8,6 +8,7 @@ import multer from 'multer';
 import { corsOptions } from './config/cors.js';
 import reportsRouter from './routes/reports.routes.js';
 import adminRoutes from './routes/auth.routes.js'
+import publicRoutes from './routes/public.routes.js'
 import { HttpError } from './lib/http-error.js';
 
 export const app = express();
@@ -25,6 +26,7 @@ app.get('/', (_req, res) => res.send('Hello from Server!!'));
 
 // --- API routes (mount only what you need) ---
 
+app.use('/api/public/report', publicRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/reports', reportsRouter);
 

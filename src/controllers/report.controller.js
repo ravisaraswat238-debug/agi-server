@@ -13,18 +13,18 @@ import { HttpError } from '../lib/http-error.js';
 
 const prisma = new PrismaClient();
 
-const DEFAULT_CARD_VERSION  = process.env.DEFAULT_CARD_VERSION  || 'gemstone-card-v1';
+const DEFAULT_CARD_VERSION = process.env.DEFAULT_CARD_VERSION || 'gemstone-card-v1';
 const DEFAULT_SHEET_VERSION = process.env.DEFAULT_SHEET_VERSION || 'gemstone-large-v1';
 
-const TEMPLATES_ROOT             = process.env.TEMPLATES_ROOT             || 'src/templates';
-const PUBLIC_TEMPLATES_BASE_URL  = process.env.PUBLIC_TEMPLATES_BASE_URL  || '/templates';
-const CARD_BG_BASENAME           = process.env.CARD_BG_BASENAME           || 'card-1004x650@300.jpg';
-const LARGE_BG_BASENAME          = process.env.LARGE_BG_BASENAME          || 'large-1080x1350.jpg';
+const TEMPLATES_ROOT = process.env.TEMPLATES_ROOT || 'src/templates';
+const PUBLIC_TEMPLATES_BASE_URL = process.env.PUBLIC_TEMPLATES_BASE_URL || '/templates';
+const CARD_BG_BASENAME = process.env.CARD_BG_BASENAME || 'card-1004x650@300.jpg';
+const LARGE_BG_BASENAME = process.env.LARGE_BG_BASENAME || 'large-1080x1350.jpg';
 
-const CARD_RENDER_SCALE   = Number(process.env.CARD_RENDER_SCALE  || 2);
-const SHEET_RENDER_SCALE  = Number(process.env.SHEET_RENDER_SCALE || 2);
+const CARD_RENDER_SCALE = Number(process.env.CARD_RENDER_SCALE || 2);
+const SHEET_RENDER_SCALE = Number(process.env.SHEET_RENDER_SCALE || 2);
 
-const VALID_TYPES = new Set(['GEMSTONE','DIAMOND','JEWELLERY','GOLD','RUDRAKSHA']);
+const VALID_TYPES = new Set(['GEMSTONE', 'DIAMOND', 'JEWELLERY', 'GOLD', 'RUDRAKSHA']);
 const isDev = (process.env.NODE_ENV || '').toLowerCase() !== 'production';
 
 /* ------------------------------ small helpers ----------------------------- */
@@ -64,9 +64,9 @@ function buildValues(report) {
 }
 
 function qrContent(report) {
-  const base = process.env.VERIFY_BASE_URL || 'https://agigemlab.com/report';
+  const base = process.env.VERIFY_BASE_URL || 'https://agigemlab.netlify.app/verify';
   const u = new URL(base);
-  u.searchParams.set('q', report.reportNumber);
+  u.searchParams.set('num', report.reportNumber);
   return u.toString();
 }
 
@@ -112,7 +112,7 @@ async function loadDescriptorCached(type, variant) {
 /** Build the render bundle sent to the frontend */
 async function buildRenderBundle(report, variant /* 'card' | 'large' */) {
   const descriptor = await loadDescriptorCached(report.type, variant);
-  const values     = buildValues(report);
+  const values = buildValues(report);
 
   return {
     template: {
@@ -120,7 +120,7 @@ async function buildRenderBundle(report, variant /* 'card' | 'large' */) {
       variant,                                 // 'card' | 'large'
       id: variant === 'large'
         ? (report.templateSheetVersion || DEFAULT_SHEET_VERSION)
-        : (report.templateCardVersion  || DEFAULT_CARD_VERSION),
+        : (report.templateCardVersion || DEFAULT_CARD_VERSION),
       version: Date.now(),                     // simple cache-buster for FE if needed
       bgUrl: backgroundUrlFor(variant),
       suggestedScale: variant === 'large' ? SHEET_RENDER_SCALE : CARD_RENDER_SCALE,
@@ -165,10 +165,10 @@ export async function submitReport({
   /** @type {Record<string, any>} */
   const nested = {};
   switch (type) {
-    case 'GEMSTONE':  nested.gemstone  = { create: details }; break;
-    case 'DIAMOND':   nested.diamond   = { create: details }; break;
+    case 'GEMSTONE': nested.gemstone = { create: details }; break;
+    case 'DIAMOND': nested.diamond = { create: details }; break;
     case 'JEWELLERY': nested.jewellery = { create: details }; break;
-    case 'GOLD':      nested.gold      = { create: details }; break;
+    case 'GOLD': nested.gold = { create: details }; break;
     case 'RUDRAKSHA': nested.rudraksha = { create: details }; break;
   }
 
@@ -181,7 +181,7 @@ export async function submitReport({
       type,
       ...(reportNumber ? { reportNumber } : {}),
       qrCode: randomCode(18),
-      templateCardVersion:  templateCardVersion  ?? DEFAULT_CARD_VERSION,
+      templateCardVersion: templateCardVersion ?? DEFAULT_CARD_VERSION,
       templateSheetVersion: templateSheetVersion ?? DEFAULT_SHEET_VERSION,
       specimenImageBucket: 'cloudinary',
       specimenImageKey: '',
@@ -203,27 +203,27 @@ export async function submitReport({
     normalized = await compressPromise;
   } catch (err) {
     // rollback base row if compression fails
-    try { await prisma.report.delete({ where: { id: base.id } }); } catch {}
+    try { await prisma.report.delete({ where: { id: base.id } }); } catch { }
     throw err;
   }
 
   // upload (versioned by Cloudinary under same public_id)
-  const publicId  = cloudinaryPublicIdFor(base.id, base.reportNumber);
+  const publicId = cloudinaryPublicIdFor(base.id, base.reportNumber);
   const uploadRes = await uploadBufferToCloudinary(normalized.buffer, publicId);
 
   // persist image metadata
   return prisma.report.update({
     where: { id: base.id },
     data: {
-      specimenImageKey:   uploadRes.public_id,
-      specimenImageMime:  normalized.mime,
-      specimenImageSize:  uploadRes.bytes  ?? normalized.size,
-      specimenImageWidth: uploadRes.width  ?? normalized.width  ?? 0,
+      specimenImageKey: uploadRes.public_id,
+      specimenImageMime: normalized.mime,
+      specimenImageSize: uploadRes.bytes ?? normalized.size,
+      specimenImageWidth: uploadRes.width ?? normalized.width ?? 0,
       specimenImageHeight: uploadRes.height ?? normalized.height ?? 0,
       specimenImageSha256: normalized.sha256,
-      specimenImageUrl:     uploadRes.secure_url,
+      specimenImageUrl: uploadRes.secure_url,
       specimenImageVersion: uploadRes.version ?? null,
-      specimenImageFormat:  uploadRes.format  ?? null,
+      specimenImageFormat: uploadRes.format ?? null,
     },
     // return just what FE needs most of the time; fetch more in dedicated GETs
     select: {
@@ -241,7 +241,7 @@ export async function submitReport({
 export async function getRenderBundle(req, res, next) {
   try {
     const reportNumber = String(req.params.reportNumber || '').trim();
-    const variantRaw   = String(req.query.variant || 'card').toLowerCase();
+    const variantRaw = String(req.query.variant || 'card').toLowerCase();
     const variant = variantRaw === 'large' ? 'large' : 'card';
     if (!reportNumber) throw new HttpError(400, 'reportNumber is required');
 
@@ -257,10 +257,10 @@ export async function getRenderBundle(req, res, next) {
 
     // fetch only the matching detail table to keep the payload lean
     const include = {};
-    if (base.type === 'GEMSTONE')  include.gemstone  = true;
-    if (base.type === 'DIAMOND')   include.diamond   = true;
+    if (base.type === 'GEMSTONE') include.gemstone = true;
+    if (base.type === 'DIAMOND') include.diamond = true;
     if (base.type === 'JEWELLERY') include.jewellery = true;
-    if (base.type === 'GOLD')      include.gold      = true;
+    if (base.type === 'GOLD') include.gold = true;
     if (base.type === 'RUDRAKSHA') include.rudraksha = true;
 
     const report = await prisma.report.findUnique({
@@ -309,23 +309,23 @@ export async function listReports(req, res, next) {
     const limit = Math.min(Math.max(1, limitRaw || 50), 50);
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
 
-    const type   = typeof req.query.type   === 'string' ? req.query.type.trim()   : undefined;
+    const type = typeof req.query.type === 'string' ? req.query.type.trim() : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status.trim() : undefined;
-    const q      = typeof req.query.q      === 'string' ? req.query.q.trim()      : undefined;
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : undefined;
 
     const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom.trim() : undefined;
-    const dateTo   = typeof req.query.dateTo   === 'string' ? req.query.dateTo.trim()   : undefined;
+    const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo.trim() : undefined;
 
     /** @type {any} */
     const where = {};
-    if (type)   where.type = type;
+    if (type) where.type = type;
     if (status) where.status = status;
 
     if (dateFrom || dateTo) {
-      const startOfDay = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return undefined; d.setHours(0,0,0,0); return d; };
-      const endOfDay   = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return undefined; d.setHours(23,59,59,999); return d; };
+      const startOfDay = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return undefined; d.setHours(0, 0, 0, 0); return d; };
+      const endOfDay = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return undefined; d.setHours(23, 59, 59, 999); return d; };
       const gte = dateFrom ? startOfDay(dateFrom) : undefined;
-      const lte = dateTo   ? endOfDay(dateTo)     : undefined;
+      const lte = dateTo ? endOfDay(dateTo) : undefined;
       if (gte || lte) {
         where.issuedAt = {};
         if (gte) where.issuedAt.gte = gte;
@@ -341,19 +341,19 @@ export async function listReports(req, res, next) {
       );
 
       const rels = [
-        ['gemstone',  'GemstoneReport'],
-        ['diamond',   'DiamondReport'],
+        ['gemstone', 'GemstoneReport'],
+        ['diamond', 'DiamondReport'],
         ['jewellery', 'JewelleryReport'],
-        ['gold',      'GoldReport'],
+        ['gold', 'GoldReport'],
         ['rudraksha', 'RudrakshaReport'],
       ];
 
       const fieldMap = {
-        GemstoneReport:  ['identificationName','identification','colour','shape','dimension','dimensions','weight','refractiveIndex','specificGravity','hardness','comments'],
-        DiamondReport:   ['identificationName','identification','colour','shape','dimension','dimensions','weight','clarity','symmetry','girdle','fluorescence','comments'],
-        JewelleryReport: ['identificationName','identification','dimension','description','finish','comments'],
-        GoldReport:      ['identificationName','identification','dimension','description','finish','comments'],
-        RudrakshaReport: ['identificationName','identification','colour','shape','dimension','dimensions','weight','specificGravity','faces','artificialFaces','comments'],
+        GemstoneReport: ['identificationName', 'identification', 'colour', 'shape', 'dimension', 'dimensions', 'weight', 'refractiveIndex', 'specificGravity', 'hardness', 'comments'],
+        DiamondReport: ['identificationName', 'identification', 'colour', 'shape', 'dimension', 'dimensions', 'weight', 'clarity', 'symmetry', 'girdle', 'fluorescence', 'comments'],
+        JewelleryReport: ['identificationName', 'identification', 'dimension', 'description', 'finish', 'comments'],
+        GoldReport: ['identificationName', 'identification', 'dimension', 'description', 'finish', 'comments'],
+        RudrakshaReport: ['identificationName', 'identification', 'colour', 'shape', 'dimension', 'dimensions', 'weight', 'specificGravity', 'faces', 'artificialFaces', 'comments'],
       };
 
       for (const [relKey, modelName] of rels) {
@@ -451,10 +451,10 @@ function buildVerifyUrl(reportNumber, qrCode) {
 
 function pickDetailsJoined(report) {
   switch (report.type) {
-    case 'GEMSTONE':  return report.gemstone  || null;
-    case 'DIAMOND':   return report.diamond   || null;
+    case 'GEMSTONE': return report.gemstone || null;
+    case 'DIAMOND': return report.diamond || null;
     case 'JEWELLERY': return report.jewellery || null;
-    case 'GOLD':      return report.gold      || null;
+    case 'GOLD': return report.gold || null;
     case 'RUDRAKSHA': return report.rudraksha || null;
     default: return null;
   }
@@ -484,10 +484,66 @@ export async function getReportByNumber(req, res, next) {
 
     // 2) include only the relevant detail relation (+assets if you use them)
     const include = { assets: true };
-    if (base.type === 'GEMSTONE')  include.gemstone  = true;
-    if (base.type === 'DIAMOND')   include.diamond   = true;
+    if (base.type === 'GEMSTONE') include.gemstone = true;
+    if (base.type === 'DIAMOND') include.diamond = true;
     if (base.type === 'JEWELLERY') include.jewellery = true;
-    if (base.type === 'GOLD')      include.gold      = true;
+    if (base.type === 'GOLD') include.gold = true;
+    if (base.type === 'RUDRAKSHA') include.rudraksha = true;
+
+    const joined = await prisma.report.findUnique({
+      where: { id: base.id },
+      include,
+    });
+
+    // 3) flatten details + verify URL
+    const details = pickDetailsJoined(joined);
+    const verifyUrl = buildVerifyUrl(base.reportNumber, base.qrCode);
+
+    // optional: expose identificationName at top level for convenience
+    const identificationName =
+      details?.identificationName ?? details?.identification ?? null;
+
+    return res.status(200).json({
+      ...joined,
+      details,
+      verifyUrl,
+      identificationName, // remove this line if you don't want the alias
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPublicReportByNumber(req, res, next) {
+  try {
+    const reportNumber = String(req.params.reportNumber || '').trim();
+    if (!reportNumber) throw new HttpError(400, 'reportNumber is required');
+
+    const base = await prisma.report.findUnique({
+      where: { reportNumber },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        reportNumber: true,
+        qrCode: true,
+        issuedAt: true,
+        specimenImageUrl: true,
+        templateCardVersion: true,
+        templateSheetVersion: true
+      },
+    });
+    if (!base) throw new HttpError(404, 'Report not found');
+
+    if (base.status!=='ISSUED'){
+      throw new HttpError(404, 'Report not found');
+    }
+
+    const include = { assets: true };
+    if (base.type === 'GEMSTONE') include.gemstone = true;
+    if (base.type === 'DIAMOND') include.diamond = true;
+    if (base.type === 'JEWELLERY') include.jewellery = true;
+    if (base.type === 'GOLD') include.gold = true;
     if (base.type === 'RUDRAKSHA') include.rudraksha = true;
 
     const joined = await prisma.report.findUnique({
@@ -551,7 +607,7 @@ export async function updateReportByNumber(req, res, next) {
     const baseUpdate = {};
     if (req.body?.status) baseUpdate.status = req.body.status;
     if (req.body?.templateCardVersion) baseUpdate.templateCardVersion = req.body.templateCardVersion;
-    if (req.body?.templateA4Version)   baseUpdate.templateA4Version   = req.body.templateA4Version;
+    if (req.body?.templateA4Version) baseUpdate.templateA4Version = req.body.templateA4Version;
     const renderSnapshot = parseMaybeJSON(req.body?.renderSnapshot) ?? (typeof req.body?.renderSnapshot === 'object' ? req.body.renderSnapshot : undefined);
     if (renderSnapshot) baseUpdate.renderSnapshot = renderSnapshot;
 
@@ -565,15 +621,15 @@ export async function updateReportByNumber(req, res, next) {
       });
       const publicId = existing.specimenImageKey || cloudinaryPublicIdFor(existing.id, existing.reportNumber);
       uploadRes = await uploadBufferToCloudinary(normalized.buffer, publicId);
-      baseUpdate.specimenImageKey    = uploadRes.public_id;
-      baseUpdate.specimenImageMime   = normalized.mime;
-      baseUpdate.specimenImageSize   = uploadRes.bytes  ?? normalized.size;
-      baseUpdate.specimenImageWidth  = uploadRes.width  ?? normalized.width  ?? 0;
+      baseUpdate.specimenImageKey = uploadRes.public_id;
+      baseUpdate.specimenImageMime = normalized.mime;
+      baseUpdate.specimenImageSize = uploadRes.bytes ?? normalized.size;
+      baseUpdate.specimenImageWidth = uploadRes.width ?? normalized.width ?? 0;
       baseUpdate.specimenImageHeight = uploadRes.height ?? normalized.height ?? 0;
       baseUpdate.specimenImageSha256 = normalized.sha256;
-      baseUpdate.specimenImageUrl     = uploadRes.secure_url;
+      baseUpdate.specimenImageUrl = uploadRes.secure_url;
       baseUpdate.specimenImageVersion = uploadRes.version ?? null;
-      baseUpdate.specimenImageFormat  = uploadRes.format  ?? null;
+      baseUpdate.specimenImageFormat = uploadRes.format ?? null;
     }
 
     const tx = [];
@@ -608,10 +664,10 @@ export async function updateReportByNumber(req, res, next) {
 
     // final lean fetch with only needed relation
     const include = {};
-    if (existing.type === 'GEMSTONE')  include.gemstone  = true;
-    if (existing.type === 'DIAMOND')   include.diamond   = true;
+    if (existing.type === 'GEMSTONE') include.gemstone = true;
+    if (existing.type === 'DIAMOND') include.diamond = true;
     if (existing.type === 'JEWELLERY') include.jewellery = true;
-    if (existing.type === 'GOLD')      include.gold      = true;
+    if (existing.type === 'GOLD') include.gold = true;
     if (existing.type === 'RUDRAKSHA') include.rudraksha = true;
 
     const final = await prisma.report.findUnique({
